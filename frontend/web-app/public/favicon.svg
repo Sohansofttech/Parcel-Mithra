@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MOVORA">
+  <defs>
+    <linearGradient id="movora-bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1F4B" />
+      <stop offset="100%" stop-color="#1E6BFF" />
+    </linearGradient>
+    <linearGradient id="movora-arrow" x1="18" y1="18" x2="50" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DCE9FF" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#movora-bg)" />
+  <!-- Geometric forward-momentum M mobility mark -->
+  <path
+    d="M15 44V22L32 35L49 22V44"
+    fill="none"
+    stroke="url(#movora-arrow)"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Velocity apex accent -->
+  <path
+    d="M27 21L32 16L37 21"
+    fill="none"
+    stroke="#5E9BFF"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

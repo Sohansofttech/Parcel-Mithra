@@ -1,0 +1,16 @@
+# Local development profile.
+# Database auto-configuration is excluded by default so the API foundation can start
+# independently before Supabase PostgreSQL credentials are configured.
+# To connect to Supabase PostgreSQL locally, run with: --spring.profiles.active=dev-db
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration
+
+logging:
+  level:
+    com.logistics.platform: DEBUG
+    org.springframework.security: INFO

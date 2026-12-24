@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: logistics-api
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+app:
+  name: MOVORA
+  api-version: v1
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  supabase:
+    jwt:
+      issuer: ${SUPABASE_JWT_ISSUER:}
+      jwks-uri: ${SUPABASE_JWT_JWKS_URI:}
+  integrations:
+    razorpay:
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    google-maps:
+      server-api-key: ${GOOGLE_MAPS_SERVER_API_KEY:}
+    sms:
+      api-key: ${SMS_PROVIDER_API_KEY:}
+      sender-id: ${SMS_PROVIDER_SENDER_ID:}
+
+logging:
+  level:
+    root: INFO
+    com.logistics.platform: INFO

@@ -1,0 +1,21 @@
+# Local development profile WITH Supabase PostgreSQL enabled.
+# Activate with: --spring.profiles.active=dev-db (requires SUPABASE_DB_* env vars)
+spring:
+  datasource:
+    url: ${SUPABASE_DB_URL}
+    username: ${SUPABASE_DB_USERNAME}
+    password: ${SUPABASE_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 15000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+logging:
+  level:
+    com.logistics.platform: DEBUG
+    org.springframework.security: INFO

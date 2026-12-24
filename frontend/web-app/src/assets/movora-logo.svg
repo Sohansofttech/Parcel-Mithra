@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 64" role="img" aria-label="MOVORA — Move Smarter. Deliver Better.">
+  <defs>
+    <linearGradient id="movora-lockup-bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1F4B" />
+      <stop offset="100%" stop-color="#1E6BFF" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#movora-lockup-bg)" />
+  <path
+    d="M15 44V22L32 35L49 22V44"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M27 21L32 16L37 21"
+    fill="none"
+    stroke="#5E9BFF"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <text
+    x="78"
+    y="37"
+    fill="#0B1F4B"
+    font-family="'Plus Jakarta Sans', 'Inter', system-ui, sans-serif"
+    font-size="28"
+    font-weight="800"
+    letter-spacing="1.8"
+  >MOVORA</text>
+  <text
+    x="79"
+    y="52"
+    fill="#475569"
+    font-family="'Inter', system-ui, sans-serif"
+    font-size="10.5"
+    font-weight="600"
+    letter-spacing="0.6"
+  >MOVE SMARTER. DELIVER BETTER.</text>
+</svg>
