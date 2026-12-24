@@ -1,15 +1,12 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Bell,
   ClipboardList,
   CreditCard,
-  DollarSign,
   MapPin,
   Navigation,
   PackagePlus,
-  ShieldCheck,
   Truck,
-  Users,
   Wallet,
 } from 'lucide-react';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
@@ -24,6 +21,17 @@ import { RegisterPage } from '@/modules/auth/RegisterPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { AdminHomePage } from '@/modules/admin/AdminHomePage';
+import { AdminCustomersPage } from '@/modules/admin/AdminCustomersPage';
+import { AdminDriversPage } from '@/modules/admin/AdminDriversPage';
+import { AdminVehiclesPage } from '@/modules/admin/AdminVehiclesPage';
+import { AdminBookingsPage } from '@/modules/admin/AdminBookingsPage';
+import { AdminKycPage } from '@/modules/admin/AdminKycPage';
+import { AdminServiceZonesPage } from '@/modules/admin/AdminServiceZonesPage';
+import { AdminVehicleCategoriesPage } from '@/modules/admin/AdminVehicleCategoriesPage';
+import { AdminSupportPage } from '@/modules/admin/AdminSupportPage';
+import { AdminNotificationsPage } from '@/modules/admin/AdminNotificationsPage';
+import { AdminSettingsPage } from '@/modules/admin/AdminSettingsPage';
+import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
 import { ROLES, ROUTES } from '@/constants/appConstants';
 
@@ -165,7 +173,7 @@ export function AppRouter() {
           />
         </Route>
 
-        {/* Super Admin Portal */}
+        {/* Super Admin Portal (canonical /super-admin/* routes) */}
         <Route
           path={ROUTES.ADMIN}
           element={
@@ -174,61 +182,23 @@ export function AppRouter() {
             </ProtectedRoute>
           }
         >
-          <Route index element={<AdminHomePage />} />
-          <Route
-            path="bookings"
-            element={
-              <ModulePlaceholderPage
-                icon={ClipboardList}
-                title="Bookings Oversight"
-                description="Monitor active dispatch queues, exceptions, and trip lifecycle events."
-                plannedEndpoint="GET /api/v1/admin/bookings"
-              />
-            }
-          />
-          <Route
-            path="drivers"
-            element={
-              <ModulePlaceholderPage
-                icon={Users}
-                title="Drivers & KYC Verification"
-                description="Approve driver partner applications and review uploaded compliance files."
-                plannedEndpoint="GET /api/v1/admin/drivers"
-              />
-            }
-          />
-          <Route
-            path="vehicles"
-            element={
-              <ModulePlaceholderPage
-                icon={Truck}
-                title="Fleet & Vehicles"
-                description="Manage active vehicle classes, tonnage limits, and city eligibility."
-                plannedEndpoint="POST /api/v1/vehicles"
-              />
-            }
-          />
-          <Route
-            path="pricing"
-            element={
-              <ModulePlaceholderPage
-                icon={DollarSign}
-                title="Fare Rules"
-                description="Configure base fare, per-km slabs, waiting charges, and surge caps."
-              />
-            }
-          />
-          <Route
-            path="audit"
-            element={
-              <ModulePlaceholderPage
-                icon={ShieldCheck}
-                title="Security & Audit"
-                description="Inspect role changes, webhook verification logs, and administrative actions."
-              />
-            }
-          />
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<AdminHomePage />} />
+          <Route path="customers" element={<AdminCustomersPage />} />
+          <Route path="drivers" element={<AdminDriversPage />} />
+          <Route path="vehicles" element={<AdminVehiclesPage />} />
+          <Route path="bookings" element={<AdminBookingsPage />} />
+          <Route path="kyc" element={<AdminKycPage />} />
+          <Route path="service-zones" element={<AdminServiceZonesPage />} />
+          <Route path="vehicle-categories" element={<AdminVehicleCategoriesPage />} />
+          <Route path="support" element={<AdminSupportPage />} />
+          <Route path="notifications" element={<AdminNotificationsPage />} />
+          <Route path="settings" element={<AdminSettingsPage />} />
+          <Route path="profile" element={<AdminProfilePage />} />
         </Route>
+
+        {/* Legacy /admin redirect preserved for backward compatibility */}
+        <Route path="/admin/*" element={<Navigate to={ROUTES.SUPER_ADMIN_DASHBOARD} replace />} />
 
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

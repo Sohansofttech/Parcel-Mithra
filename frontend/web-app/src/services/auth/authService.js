@@ -1,18 +1,101 @@
-/**
- * Supabase Auth integration boundary.
- * Credentials are read from public VITE_* variables only.
- * Never store or reference Supabase service-role keys in the frontend.
- */
+import { isSupabaseConfigured, supabase } from './supabaseClient';
+import { ROLES } from '@/constants/appConstants';
+
 export const authConfig = Object.freeze({
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
-  supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+  hasPublishableKey: Boolean(
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY
+  ),
   get isConfigured() {
-    return Boolean(this.supabaseUrl && this.supabaseAnonKey);
+    return isSupabaseConfigured;
   },
 });
 
-export function notImplementedAuthError(action) {
-  return new Error(
-    `Auth action "${action}" is not connected yet. Configure Supabase Auth credentials to enable it.`
-  );
+function requireClient() {
+  if (!supabase) {
+    throw new Error(
+      'Supabase Auth is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.'
+    );
+  }
+  return supabase;
+}
+
+/**
+ * Reads the authoritative role strictly from server-controlled app_metadata.role.
+ * Never trusts user-editable user_metadata for privileged role assignment.
+ */
+export function extractRoleFromSession(session) {
+  const rawRole = session?.user?.app_metadata?.role;
+  if (typeof rawRole !== 'string') return null;
+  const normalized = rawRole.trim().toUpperCase();
+  return Object.values(ROLES).includes(normalized) ? normalized : null;
+}
+
+export function mapSessionUser(session) {
+  if (!session?.user) return null;
+  return {
+    id: session.user.id,
+    email: session.user.email || '',
+    fullName: session.user.user_metadata?.full_name || session.user.email || 'User',
+    emailVerified: Boolean(session.user.email_confirmed_at),
+    role: extractRoleFromSession(session),
+  };
+}
+
+export async function getActiveSession() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data.session;
+}
+
+export function onAuthStateChange(callback) {
+  if (!supabase) return { unsubscribe: () => {} };
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    callback(session);
+  });
+  return { unsubscribe: () => data.subscription.unsubscribe() };
+}
+
+export async function signInWithEmail({ email, password }) {
+  const client = requireClient();
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(error.message || 'Unable to sign in with the provided credentials.');
+  return data;
+}
+
+export async function signUpWithEmail({ fullName, email, password }) {
+  const client = requireClient();
+  // Never pass a privileged role from client signup. Server-side trigger/process assigns CUSTOMER.
+  const { data, error } = await client.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName },
+      emailRedirectTo: `${window.location.origin}/auth/login`,
+    },
+  });
+  if (error) throw new Error(error.message || 'Unable to create your account.');
+  return data;
+}
+
+export async function requestPasswordReset(email) {
+  const client = requireClient();
+  const { error } = await client.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}/auth/login`,
+  });
+  if (error) throw new Error(error.message || 'Unable to send password reset email.');
+}
+
+export async function signOutSession() {
+  if (!supabase) return;
+  const { error } = await supabase.auth.signOut();
+  if (error) throw new Error(error.message || 'Unable to sign out cleanly.');
+}
+
+export async function refreshSession() {
+  const client = requireClient();
+  const { data, error } = await client.auth.refreshSession();
+  if (error) throw new Error(error.message || 'Session refresh failed. Please sign in again.');
+  return data.session;
 }

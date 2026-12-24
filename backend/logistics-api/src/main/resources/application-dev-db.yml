@@ -1,4 +1,4 @@
-# Local development profile WITH Supabase PostgreSQL enabled.
+# Local development profile WITH Supabase PostgreSQL 17 enabled.
 # Activate with: --spring.profiles.active=dev-db (requires SUPABASE_DB_* env vars)
 spring:
   datasource:
@@ -7,9 +7,16 @@ spring:
     password: ${SUPABASE_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
+      pool-name: parcel-mithra-dev-pool
       maximum-pool-size: 5
       minimum-idle: 1
       connection-timeout: 15000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      data-source-properties:
+        sslmode: require
+        connectTimeout: 10
+        socketTimeout: 30
   jpa:
     hibernate:
       ddl-auto: validate

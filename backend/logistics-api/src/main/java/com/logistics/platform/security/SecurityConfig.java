@@ -80,7 +80,7 @@ public class SecurityConfig {
                     )
             );
         } else {
-            log.warn("SUPABASE_JWT_JWKS_URI is not configured. Protected endpoints remain locked (HTTP 401).");
+            log.warn("SUPABASE_JWKS_URI is not configured. Protected endpoints remain locked (HTTP 401).");
         }
 
         return http.build();
