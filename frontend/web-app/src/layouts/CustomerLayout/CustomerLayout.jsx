@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
-import { Bell, CreditCard, Home, MapPin, PackagePlus, Truck } from 'lucide-react';
+import { Bell, BookMarked, CreditCard, Home, MapPin, PackagePlus, Settings, Truck, User } from 'lucide-react';
 import { PortalShell } from '@/components/navigation/PortalShell';
+import { ROUTES } from '@/constants/appConstants';
 
 const NAV_ITEMS = [
   { to: '/customer', label: 'Overview', icon: Home, end: true },
@@ -8,12 +9,21 @@ const NAV_ITEMS = [
   { to: '/customer/bookings', label: 'My Bookings', icon: Truck },
   { to: '/customer/tracking', label: 'Live Tracking', icon: MapPin },
   { to: '/customer/payments', label: 'Payments', icon: CreditCard },
+  { to: '/customer/addresses', label: 'Saved Addresses', icon: BookMarked },
+  { to: '/customer/profile', label: 'Profile', icon: User },
   { to: '/customer/notifications', label: 'Alerts', icon: Bell },
+  { to: '/customer/settings', label: 'Settings', icon: Settings },
 ];
 
 export function CustomerLayout() {
   return (
-    <PortalShell portalName="Customer Portal" roleLabel="CUSTOMER" navItems={NAV_ITEMS} tone="light">
+    <PortalShell
+      portalName="Customer Portal"
+      roleLabel="CUSTOMER"
+      navItems={NAV_ITEMS}
+      settingsPath={ROUTES.CUSTOMER_SETTINGS}
+      tone="light"
+    >
       <Outlet />
     </PortalShell>
   );

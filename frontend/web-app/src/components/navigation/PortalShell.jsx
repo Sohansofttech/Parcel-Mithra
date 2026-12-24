@@ -1,17 +1,28 @@
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
+import { LogOut, Settings } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { useAuth } from '@/hooks/useAuth';
+import { ROUTES } from '@/constants/appConstants';
 import { cn } from '@/utils/formatters';
 
 export function PortalShell({
   portalName,
   roleLabel,
   navItems,
+  settingsPath,
   tone = 'light',
   accentBadge = 'Foundation Shell',
   children,
 }) {
   const isDark = tone === 'dark';
+  const { user, isAuthenticated, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate(ROUTES.LOGIN);
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
@@ -19,7 +30,7 @@ export function PortalShell({
         className={cn(
           'flex w-full flex-col border-b lg:w-64 lg:border-b-0 lg:border-r',
           isDark
-            ? 'border-[#102B6B] bg-[#071330] text-slate-200'
+            ? 'border-brand-800/60 bg-brand-950 text-slate-200'
             : 'border-slate-200 bg-white text-slate-800'
         )}
       >
@@ -32,7 +43,10 @@ export function PortalShell({
           </div>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2">
+        <nav
+          aria-label={`${portalName} navigation`}
+          className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2"
+        >
           {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -72,7 +86,7 @@ export function PortalShell({
           >
             ← Switch portal
           </Link>
-          <p className="text-[11px] opacity-80">PARCEL MITHRA · Bengaluru, India</p>
+          <p className="text-[11px] opacity-80">Parcel Mithra · Bengaluru, India</p>
         </div>
       </aside>
 
@@ -81,17 +95,41 @@ export function PortalShell({
           <div>
             <h1 className="font-display text-lg font-bold text-brand-900">{portalName}</h1>
             <p className="text-xs text-slate-500">
-              Auth enforcement activates once Supabase Auth variables are configured.
+              {isAuthenticated && user?.email
+                ? `Signed in as ${user.email}`
+                : 'Auth enforcement activates once Supabase Auth variables are configured.'}
             </p>
           </div>
-          <StatusBadge tone="warning">{accentBadge}</StatusBadge>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <StatusBadge tone={isAuthenticated ? 'success' : 'warning'}>
+              {isAuthenticated ? 'Authenticated' : accentBadge}
+            </StatusBadge>
+            {settingsPath && (
+              <Link
+                to={settingsPath}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-brand-900"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Settings
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-6">{children}</main>
 
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>PARCEL MITHRA — Move Smarter. Deliver Better.</span>
+            <span>Parcel Mithra — Move Smarter. Deliver Better.</span>
             <span>Bengaluru, Karnataka, India</span>
           </div>
         </footer>

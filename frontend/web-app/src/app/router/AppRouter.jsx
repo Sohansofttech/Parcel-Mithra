@@ -21,8 +21,15 @@ import { UnauthorizedPage } from '@/modules/landing/UnauthorizedPage';
 import { NotFoundPage } from '@/modules/landing/NotFoundPage';
 import { LoginPage } from '@/modules/auth/LoginPage';
 import { RegisterPage } from '@/modules/auth/RegisterPage';
+import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
+import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
+import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
+import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
+import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
+import { VehicleManagementPage } from '@/modules/vehicles/VehicleManagementPage';
+import { VehicleDetailsPage } from '@/modules/vehicles/VehicleDetailsPage';
 import { AdminHomePage } from '@/modules/admin/AdminHomePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
 import { ROLES, ROUTES } from '@/constants/appConstants';
@@ -46,6 +53,9 @@ export function AppRouter() {
           }
         >
           <Route index element={<CustomerHomePage />} />
+          <Route path="profile" element={<CustomerProfilePage />} />
+          <Route path="addresses" element={<SavedAddressesPage />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
           <Route
             path="book"
             element={
@@ -112,6 +122,20 @@ export function AppRouter() {
           }
         >
           <Route index element={<DriverHomePage />} />
+          <Route path="profile" element={<DriverProfilePage />} />
+          <Route path="onboarding" element={<DriverOnboardingPage />} />
+          <Route
+            path="vehicle"
+            element={
+              <VehicleManagementPage
+                basePath="/driver/vehicle"
+                title="My Vehicle & Compliance"
+                subtitle="Manage your registered commercial vehicle, RC, insurance, and compliance status."
+              />
+            }
+          />
+          <Route path="vehicle/:id" element={<VehicleDetailsPage backPath="/driver/vehicle" />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.DRIVER} />} />
           <Route
             path="requests"
             element={
@@ -129,17 +153,6 @@ export function AppRouter() {
                 icon={Navigation}
                 title="Active Trip"
                 description="Step-by-step pickup, loading, transit, and drop-off confirmation."
-              />
-            }
-          />
-          <Route
-            path="vehicle"
-            element={
-              <ModulePlaceholderPage
-                icon={Truck}
-                title="My Vehicle"
-                description="Manage registered vehicle details, RC/insurance documents, and capacity."
-                plannedEndpoint="GET /api/v1/vehicles"
               />
             }
           />
@@ -176,6 +189,18 @@ export function AppRouter() {
         >
           <Route index element={<AdminHomePage />} />
           <Route
+            path="vehicles"
+            element={
+              <VehicleManagementPage
+                basePath="/admin/vehicles"
+                title="Fleet & Vehicles Management"
+                subtitle="Oversee registered fleet vehicles, tonnage tiers, and compliance documents."
+              />
+            }
+          />
+          <Route path="vehicles/:id" element={<VehicleDetailsPage backPath="/admin/vehicles" />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.SUPER_ADMIN} />} />
+          <Route
             path="bookings"
             element={
               <ModulePlaceholderPage
@@ -194,17 +219,6 @@ export function AppRouter() {
                 title="Drivers & KYC Verification"
                 description="Approve driver partner applications and review uploaded compliance files."
                 plannedEndpoint="GET /api/v1/admin/drivers"
-              />
-            }
-          />
-          <Route
-            path="vehicles"
-            element={
-              <ModulePlaceholderPage
-                icon={Truck}
-                title="Fleet & Vehicles"
-                description="Manage active vehicle classes, tonnage limits, and city eligibility."
-                plannedEndpoint="POST /api/v1/vehicles"
               />
             }
           />
