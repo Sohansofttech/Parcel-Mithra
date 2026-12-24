@@ -1,4 +1,4 @@
-# MOVORA API Contracts (`v1`)
+# PARCEL MITHRA API Contracts (`v1`)
 
 Base URL: `http://localhost:8080/api/v1`
 

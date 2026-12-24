@@ -1,6 +1,6 @@
-# Contributing to MOVORA
+# Contributing to PARCEL MITHRA
 
-Thank you for contributing to **MOVORA** — Smart Urban Logistics & Transportation Platform (*Move Smarter. Deliver Better.*).
+Thank you for contributing to **PARCEL MITHRA** — Smart Logistics & Delivery Platform (*Move Smarter. Deliver Better.*).
 
 ## Ground Rules
 

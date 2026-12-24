@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PARCEL MITHRA logo mark">
+  <defs>
+    <linearGradient id="pm-mark-bg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1F4B" />
+      <stop offset="100%" stop-color="#1E6BFF" />
+    </linearGradient>
+    <linearGradient id="pm-mark-top" x1="16" y1="12" x2="48" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DCE9FF" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#pm-mark-bg)" />
+  <polygon points="32,12 50,22 32,32 14,22" fill="url(#pm-mark-top)" />
+  <polygon points="14,22 32,32 32,52 14,42" fill="#DCE9FF" />
+  <polygon points="50,22 32,32 32,52 50,42" fill="#9DC2FF" />
+  <path
+    d="M23,17 L41,27 L41,35"
+    fill="none"
+    stroke="#1E6BFF"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <line x1="32" y1="32" x2="32" y2="52" stroke="#0B1F4B" stroke-width="2" stroke-opacity="0.35" />
+</svg>

@@ -35,9 +35,9 @@ export function LoginPage() {
           </StatusBadge>
         </div>
 
-        <h1 className="mt-6 font-display text-2xl font-bold text-brand-900">Sign in to MOVORA</h1>
+        <h1 className="mt-6 font-display text-2xl font-bold text-[#0B1F4B]">Sign in to PARCEL MITHRA</h1>
         <p className="mt-1.5 text-sm text-slate-500">
-          Smart Urban Logistics &amp; Transportation Platform — connected to Supabase Auth and Spring Boot JWT validation.
+          Smart Logistics &amp; Delivery Platform — connected to Supabase Auth and Spring Boot JWT validation.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -72,7 +72,7 @@ export function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          New to MOVORA?{' '}
+          New to PARCEL MITHRA?{' '}
           <Link to={ROUTES.REGISTER} className="font-semibold text-brand-600 hover:underline">
             Create an account
           </Link>

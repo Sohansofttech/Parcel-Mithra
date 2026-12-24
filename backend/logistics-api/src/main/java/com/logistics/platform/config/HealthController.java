@@ -35,7 +35,7 @@ public class HealthController {
             Environment environment,
             ObjectProvider<DataSource> dataSourceProvider,
             SupabaseJwtProperties jwtProperties,
-            @Value("${app.name:MOVORA}") String appName,
+            @Value("${app.name:Parcel Mithra}") String appName,
             @Value("${app.api-version:v1}") String apiVersion
     ) {
         this.environment = environment;

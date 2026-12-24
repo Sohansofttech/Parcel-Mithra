@@ -1,9 +1,9 @@
 {
-  "name": "movora-web-app",
+  "name": "parcel-mithra-web-app",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MOVORA — Smart Urban Logistics & Transportation Platform (Customer, Driver, and Super Admin portals)",
+  "description": "PARCEL MITHRA — Smart Logistics & Delivery Platform (Customer, Driver, and Super Admin portals)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

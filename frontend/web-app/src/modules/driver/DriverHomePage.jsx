@@ -22,7 +22,7 @@ export function DriverHomePage() {
 
       <EmptyState
         icon={Navigation}
-        title="MOVORA driver partner workspace ready"
+        title="PARCEL MITHRA driver partner workspace ready"
         description="Driver onboarding, KYC verification, duty availability toggles, and live GPS publishing will be implemented in the next phase."
         action={
           <div className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs text-slate-600">

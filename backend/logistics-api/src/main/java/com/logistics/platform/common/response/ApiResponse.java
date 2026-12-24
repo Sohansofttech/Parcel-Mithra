@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Standard envelope returned by all MOVORA REST API endpoints.
+ * Standard envelope returned by all Parcel Mithra REST API endpoints.
  */
 public record ApiResponse<T>(
         boolean success,

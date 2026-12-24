@@ -23,7 +23,7 @@ export function AdminHomePage() {
 
       <EmptyState
         icon={BarChart3}
-        title="MOVORA operations console ready"
+        title="PARCEL MITHRA operations console ready"
         description="Connect Supabase PostgreSQL and SUPER_ADMIN JWT claims to enable live fleet dispatch monitoring, fare rule controls, and driver verification."
       />
     </div>

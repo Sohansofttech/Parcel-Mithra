@@ -40,7 +40,7 @@ springdoc:
     operations-sorter: method
 
 app:
-  name: MOVORA
+  name: Parcel Mithra
   api-version: v1
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}

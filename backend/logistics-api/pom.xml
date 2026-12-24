@@ -14,8 +14,8 @@
     <groupId>com.logistics</groupId>
     <artifactId>logistics-api</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>MOVORA Logistics API</name>
-    <description>Java 21 + Spring Boot modular REST API for MOVORA — Smart Urban Logistics &amp; Transportation Platform</description>
+    <name>Parcel Mithra Logistics API</name>
+    <description>Java 21 + Spring Boot modular REST API for Parcel Mithra — Smart Logistics &amp; Delivery Platform</description>
 
     <properties>
         <java.version>21</java.version>

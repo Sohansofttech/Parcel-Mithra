@@ -24,7 +24,7 @@ export function CustomerHomePage() {
 
       <EmptyState
         icon={Truck}
-        title="MOVORA customer workspace ready"
+        title="PARCEL MITHRA customer workspace ready"
         description="Once fare estimation, Google Maps geocoding, and Supabase Auth are connected, you will book and track Bengaluru goods deliveries here."
         action={
           <div className="flex flex-wrap justify-center gap-3">

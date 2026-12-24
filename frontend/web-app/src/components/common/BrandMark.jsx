@@ -1,34 +1,46 @@
-import movoraMark from '@/assets/movora-mark.svg';
+import parcelMithraMark from '@/assets/parcel-mithra-mark.svg';
 import { cn } from '@/utils/formatters';
 
 export function BrandMark({
   className = '',
   showWordmark = true,
-  subtitle = 'Smart Urban Logistics',
+  subtitle = 'SMART LOGISTICS & DELIVERY',
   tone = 'dark',
   size = 'md',
 }) {
-  const textColor = tone === 'light' ? 'text-white' : 'text-brand-900';
-  const subColor = tone === 'light' ? 'text-slate-300' : 'text-slate-500';
-  const iconSize = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9';
-  const wordSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-xl' : 'text-lg';
+  const textColor = tone === 'light' ? 'text-white' : 'text-[#0B1F4B]';
+  const subColor = tone === 'light' ? 'text-blue-200' : 'text-slate-600';
+  const iconSize =
+    size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9 sm:h-10 sm:w-10';
+  const wordSize =
+    size === 'sm'
+      ? 'text-sm sm:text-base'
+      : size === 'lg'
+        ? 'text-lg sm:text-xl'
+        : 'text-sm sm:text-base lg:text-lg';
 
   return (
-    <div className={cn('inline-flex items-center gap-2.5', className)}>
+    <div className={cn('inline-flex min-w-0 items-center gap-2 sm:gap-2.5', className)}>
       <img
-        src={movoraMark}
-        alt="MOVORA logo mark"
+        src={parcelMithraMark}
+        alt="PARCEL MITHRA logo mark"
         className={cn(iconSize, 'shrink-0 rounded-xl shadow-sm')}
       />
       {showWordmark && (
-        <div className="leading-none">
-          <span className={cn('font-display font-extrabold tracking-[0.06em]', wordSize, textColor)}>
-            MOVORA
+        <div className="min-w-0 leading-none">
+          <span
+            className={cn(
+              'block whitespace-nowrap font-display font-extrabold tracking-[0.04em]',
+              wordSize,
+              textColor
+            )}
+          >
+            PARCEL MITHRA
           </span>
           {subtitle && (
             <span
               className={cn(
-                'mt-0.5 block text-[10px] font-semibold uppercase tracking-[0.14em]',
+                'mt-0.5 hidden whitespace-nowrap text-[9.5px] font-semibold uppercase tracking-[0.11em] sm:block',
                 subColor
               )}
             >

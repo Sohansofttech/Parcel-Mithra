@@ -36,7 +36,7 @@ export function RegisterPage() {
           </StatusBadge>
         </div>
 
-        <h1 className="mt-6 font-display text-2xl font-bold text-brand-900">Create your MOVORA account</h1>
+        <h1 className="mt-6 font-display text-2xl font-bold text-[#0B1F4B]">Create your PARCEL MITHRA account</h1>
         <p className="mt-1.5 text-sm text-slate-500">
           Move Smarter. Deliver Better. Account registration provisions your profile via Supabase Auth and Spring Boot.
         </p>

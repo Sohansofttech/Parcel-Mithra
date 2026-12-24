@@ -23,7 +23,7 @@ export class ErrorBoundary extends Component {
             <div className="mx-auto mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h1 className="font-display text-xl font-bold text-brand-900">Something went wrong in MOVORA</h1>
+            <h1 className="font-display text-xl font-bold text-[#0B1F4B]">Something went wrong in PARCEL MITHRA</h1>
             <p className="mt-2 text-sm text-slate-600">{this.state.message}</p>
             <Button className="mt-6" onClick={() => window.location.reload()}>
               Reload page

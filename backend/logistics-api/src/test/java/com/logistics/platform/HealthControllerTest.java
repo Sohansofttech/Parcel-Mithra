@@ -27,7 +27,7 @@ class HealthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().exists(ApiConstants.CORRELATION_ID_HEADER))
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.service").value("MOVORA Logistics API"))
+                .andExpect(jsonPath("$.data.service").value("Parcel Mithra Logistics API"))
                 .andExpect(jsonPath("$.data.status").value("UP"))
                 .andExpect(jsonPath("$.data.version").value("v1"))
                 .andExpect(jsonPath("$.data.databaseStatus").value("NOT_CONFIGURED"))

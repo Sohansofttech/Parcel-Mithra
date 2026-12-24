@@ -1,8 +1,8 @@
-# Architecture Overview — MOVORA
+# Architecture Overview — PARCEL MITHRA
 
 ## System Context
 
-**MOVORA** (*Move Smarter. Deliver Better.*) is a smart urban logistics and transportation platform launching in Bengaluru, Karnataka, India, with a strict backend boundary:
+**Parcel Mithra** (*Move Smarter. Deliver Better.*) is a smart logistics and transportation platform connecting customers, verified drivers, and fleet operators across Bengaluru, Karnataka, India, with a strict backend boundary:
 
 - **Frontend (`frontend/web-app`)**: Single React 18 + Vite + JavaScript + Tailwind CSS application hosting three role-based portal shells (`Customer`, `Driver`, `Super Admin`).
 - **Backend (`backend/logistics-api`)**: Java 21 + Spring Boot 3.4 modular monolith. This is the **only** backend; no Node.js/Express backend exists.

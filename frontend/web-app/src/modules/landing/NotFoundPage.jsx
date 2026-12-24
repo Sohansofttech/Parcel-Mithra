@@ -12,7 +12,7 @@ export function NotFoundPage() {
         </div>
         <h1 className="font-display text-xl font-bold text-brand-900">Page not found</h1>
         <p className="mt-2 text-sm text-slate-600">
-          The route you requested does not exist in this MOVORA workspace.
+          The route you requested does not exist in this PARCEL MITHRA workspace.
         </p>
         <Link to={ROUTES.HOME} className="mt-6 inline-block">
           <Button>Go to home</Button>

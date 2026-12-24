@@ -19,7 +19,7 @@ export function PortalShell({
         className={cn(
           'flex w-full flex-col border-b lg:w-64 lg:border-b-0 lg:border-r',
           isDark
-            ? 'border-brand-800/60 bg-brand-950 text-slate-200'
+            ? 'border-[#102B6B] bg-[#071330] text-slate-200'
             : 'border-slate-200 bg-white text-slate-800'
         )}
       >
@@ -72,7 +72,7 @@ export function PortalShell({
           >
             ← Switch portal
           </Link>
-          <p className="text-[11px] opacity-80">MOVORA · Bengaluru, India</p>
+          <p className="text-[11px] opacity-80">PARCEL MITHRA · Bengaluru, India</p>
         </div>
       </aside>
 
@@ -91,7 +91,7 @@ export function PortalShell({
 
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>MOVORA — Move Smarter. Deliver Better.</span>
+            <span>PARCEL MITHRA — Move Smarter. Deliver Better.</span>
             <span>Bengaluru, Karnataka, India</span>
           </div>
         </footer>

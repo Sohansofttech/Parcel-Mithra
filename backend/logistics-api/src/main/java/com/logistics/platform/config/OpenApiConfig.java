@@ -11,12 +11,12 @@ import org.springframework.context.annotation.Configuration;
 public class OpenApiConfig {
 
     @Bean
-    public OpenAPI movoraOpenApi() {
+    public OpenAPI parcelMithraOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("MOVORA Logistics API")
+                        .title("Parcel Mithra Logistics API")
                         .version("v1")
-                        .description("Smart Urban Logistics & Transportation Platform REST API (Bengaluru, Karnataka, India). Move Smarter. Deliver Better."))
+                        .description("Smart Logistics & Delivery Platform REST API (Bengaluru, Karnataka, India). Move Smarter. Deliver Better."))
                 .components(new Components()
                         .addSecuritySchemes("bearer-jwt", new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)

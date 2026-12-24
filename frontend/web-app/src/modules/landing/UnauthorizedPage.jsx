@@ -12,7 +12,7 @@ export function UnauthorizedPage() {
         </div>
         <h1 className="font-display text-xl font-bold text-brand-900">Access restricted</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Your MOVORA account role does not have permission to open this portal.
+          Your PARCEL MITHRA account role does not have permission to open this portal.
         </p>
         <Link to={ROUTES.HOME} className="mt-6 inline-block">
           <Button>Return home</Button>

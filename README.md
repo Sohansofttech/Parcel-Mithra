@@ -1,8 +1,10 @@
-# MOVORA — Smart Urban Logistics & Transportation Platform
+# PARCEL MITHRA — Smart Logistics & Delivery Platform
 
 > *Move Smarter. Deliver Better.*
 
-**MOVORA** is a production-oriented smart urban logistics and transportation platform launching in **Bengaluru, Karnataka, India**. It connects customers, verified drivers, and fleet operators through three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
+**Parcel Mithra** is a smart logistics and transportation platform connecting customers, verified drivers, and fleet operators across **Bengaluru, Karnataka, India**. It provides three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
+
+Repository: <https://github.com/Sohansofttech/Parcel-Mithra>
 
 > **Current Phase:** Project Foundation (monorepo scaffolding, build pipelines, health check, routing placeholders, database schema plan, and API contracts). Feature workflows such as booking creation, live tracking, Razorpay checkout, and SMS/OTP are intentionally **not implemented yet**.
 

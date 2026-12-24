@@ -46,7 +46,7 @@ const PORTALS = [
 
 const HIGHLIGHTS = [
   { label: 'Launch Market', value: 'Bengaluru, Karnataka' },
-  { label: 'Platform Architecture', value: 'Java 21 · Spring Boot · React' },
+  { label: 'Platform Stack', value: 'Java 21 · Spring Boot · React' },
   { label: 'Access Control', value: '3 Role-Isolated Portals' },
 ];
 
@@ -69,12 +69,12 @@ export function LandingPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <Link to={ROUTES.HOME} className="inline-flex">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4">
+          <Link to={ROUTES.HOME} className="inline-flex min-w-0 shrink">
             <BrandMark />
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <Link to={ROUTES.LOGIN}>
               <Button variant="ghost" size="sm">
                 Sign in
@@ -88,24 +88,28 @@ export function LandingPage() {
       </header>
 
       <main className="flex-1">
-        {/* Hero Band */}
-        <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-br from-brand-950 via-brand-900 to-brand-800 text-white">
-          <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-600/20 blur-3xl" />
-          <div className="mx-auto max-w-6xl px-6 py-16 lg:py-20">
+        {/* Hero Band — explicit deep navy fallback guarantees crisp contrast */}
+        <section
+          className="relative overflow-hidden border-b border-slate-200 bg-[#0B1F4B] bg-gradient-to-br from-[#071330] via-[#0B1F4B] to-[#12317A] text-white"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[#1E6BFF]/25 blur-3xl"
+          />
+          <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16 lg:py-20">
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-7">
-                <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-brand-100 ring-1 ring-inset ring-white/20">
-                  <span className="h-1.5 w-1.5 rounded-full bg-brand-400" />
-                  Bengaluru, Karnataka · Project Foundation
+                <span className="inline-flex items-center gap-2 rounded-full border border-blue-300/30 bg-[#102B6B] px-3 py-1 text-xs font-semibold text-blue-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#5E9BFF]" />
+                  Bengaluru, Karnataka · Smart Logistics &amp; Delivery
                 </span>
-                <h1 className="mt-5 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+                <h1 className="mt-5 font-display text-4xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
                   Move Smarter.
-                  <span className="block text-brand-400">Deliver Better.</span>
+                  <span className="mt-1 block text-[#7DB4FF]">Deliver Better.</span>
                 </h1>
-                <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-200 sm:text-lg">
-                  MOVORA is a smart urban logistics and transportation platform connecting
-                  customers, verified drivers, and fleet operators across Bengaluru — built to
-                  scale across Indian cities.
+                <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-100 sm:text-lg">
+                  Parcel Mithra is a smart logistics and transportation platform connecting
+                  customers, verified drivers, and fleet operators across Bengaluru.
                 </p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   <Link to={ROUTES.CUSTOMER}>
@@ -118,17 +122,17 @@ export function LandingPage() {
                     <Button
                       variant="outline"
                       size="lg"
-                      className="border-white/25 bg-white/10 text-white hover:bg-white/20"
+                      className="border-white/40 bg-white/15 text-white hover:bg-white/25"
                     >
                       Open Admin Console
                     </Button>
                   </Link>
                 </div>
 
-                <dl className="mt-10 grid grid-cols-1 gap-4 border-t border-white/15 pt-6 sm:grid-cols-3">
+                <dl className="mt-10 grid grid-cols-1 gap-4 border-t border-white/20 pt-6 sm:grid-cols-3">
                   {HIGHLIGHTS.map((item) => (
                     <div key={item.label}>
-                      <dt className="text-[11px] font-medium uppercase tracking-wider text-brand-200">
+                      <dt className="text-[11px] font-semibold uppercase tracking-wider text-blue-200">
                         {item.label}
                       </dt>
                       <dd className="mt-1 text-sm font-semibold text-white">{item.value}</dd>
@@ -138,58 +142,62 @@ export function LandingPage() {
               </div>
 
               <div className="lg:col-span-5">
-                <div className="rounded-2xl border border-white/15 bg-white p-6 text-slate-900 shadow-xl">
-                  <div className="flex items-center justify-between">
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <MapPinned className="h-4 w-4 text-brand-600" />
-                      <h2 className="font-display text-sm font-bold text-brand-900">
+                      <MapPinned className="h-4 w-4 text-[#1E6BFF]" />
+                      <h2 className="font-display text-sm font-bold text-[#0B1F4B]">
                         Backend Connectivity Check
                       </h2>
                     </div>
                     <button
                       type="button"
                       onClick={checkHealth}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       Retry
                     </button>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">Live probe to GET /api/v1/health</p>
+                  <p className="mt-1 text-xs text-slate-600">Live probe to GET /api/v1/health</p>
 
-                  <div className="mt-5 rounded-xl bg-slate-50 p-4 ring-1 ring-inset ring-slate-200/80">
+                  <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                     {health.state === 'loading' && (
-                      <p className="text-sm text-slate-600">Checking Spring Boot API…</p>
+                      <p className="text-sm font-medium text-slate-700">
+                        Checking Spring Boot API…
+                      </p>
                     )}
 
                     {health.state === 'up' && health.data && (
                       <div className="space-y-3">
                         <div className="flex items-center gap-2 text-emerald-700">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span className="text-sm font-semibold">{health.data.service} is UP</span>
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span className="text-sm font-semibold">
+                            {health.data.service} is UP
+                          </span>
                         </div>
                         <dl className="grid grid-cols-2 gap-3 text-xs">
                           <div>
-                            <dt className="text-slate-500">API Version</dt>
-                            <dd className="mt-0.5 font-medium text-slate-900 tabular-nums">
+                            <dt className="font-medium text-slate-600">API Version</dt>
+                            <dd className="mt-0.5 font-semibold text-slate-900 tabular-nums">
                               {health.data.version}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500">Database</dt>
-                            <dd className="mt-0.5 font-medium text-slate-900">
+                            <dt className="font-medium text-slate-600">Database</dt>
+                            <dd className="mt-0.5 font-semibold text-slate-900">
                               {health.data.databaseStatus}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500">JWT Auth</dt>
-                            <dd className="mt-0.5 font-medium text-slate-900">
+                            <dt className="font-medium text-slate-600">JWT Auth</dt>
+                            <dd className="mt-0.5 font-semibold text-slate-900">
                               {health.data.authStatus}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500">Profiles</dt>
-                            <dd className="mt-0.5 font-medium text-slate-900">
+                            <dt className="font-medium text-slate-600">Profiles</dt>
+                            <dd className="mt-0.5 font-semibold text-slate-900">
                               {health.data.activeProfiles?.join(', ') || 'default'}
                             </dd>
                           </div>
@@ -200,10 +208,10 @@ export function LandingPage() {
                     {health.state === 'down' && (
                       <div className="space-y-2">
                         <div className="flex items-center gap-2 text-rose-700">
-                          <XCircle className="h-4 w-4" />
+                          <XCircle className="h-4 w-4 shrink-0" />
                           <span className="text-sm font-semibold">API unreachable</span>
                         </div>
-                        <p className="text-xs text-slate-600">{health.error}</p>
+                        <p className="text-xs text-slate-700">{health.error}</p>
                       </div>
                     )}
                   </div>
@@ -214,11 +222,11 @@ export function LandingPage() {
         </section>
 
         {/* Portals Section */}
-        <section className="mx-auto max-w-6xl px-6 py-16">
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
           <div className="mb-8 flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <h2 className="font-display text-2xl font-bold text-brand-900">
-                Role-Based MOVORA Portals
+              <h2 className="font-display text-2xl font-bold text-[#0B1F4B]">
+                Role-Based PARCEL MITHRA Portals
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 Dedicated workspaces engineered for shippers, fleet partners, and operations teams.
@@ -232,17 +240,17 @@ export function LandingPage() {
               <Link
                 key={role}
                 to={to}
-                className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-brand-400 hover:shadow-md"
+                className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-[#1E6BFF] hover:shadow-md"
               >
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFF5FF] text-[#1E6BFF] ring-1 ring-inset ring-[#DCE9FF]">
                     <Icon className="h-5 w-5" />
                   </span>
                   <StatusBadge>{role}</StatusBadge>
                 </div>
-                <h3 className="mt-5 font-display text-lg font-bold text-brand-900">{title}</h3>
+                <h3 className="mt-5 font-display text-lg font-bold text-[#0B1F4B]">{title}</h3>
                 <p className="mt-2 flex-1 text-sm leading-relaxed text-slate-600">{description}</p>
-                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 transition-all group-hover:gap-2">
+                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#1E6BFF] transition-all group-hover:gap-2">
                   Open portal shell
                   <ArrowRight className="h-4 w-4" />
                 </span>
@@ -253,13 +261,11 @@ export function LandingPage() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-xs text-slate-500">
-          <BrandMark size="sm" subtitle="Move Smarter. Deliver Better." />
-          <div className="text-right">
-            <p className="font-medium text-brand-900">
-              Smart Urban Logistics &amp; Transportation Platform
-            </p>
-            <p className="mt-0.5">© 2026 MOVORA · Bengaluru, Karnataka, India</p>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-slate-600 sm:px-6">
+          <BrandMark size="sm" subtitle="SMART LOGISTICS & DELIVERY" />
+          <div className="text-left sm:text-right">
+            <p className="font-semibold text-[#0B1F4B]">Move Smarter. Deliver Better.</p>
+            <p className="mt-0.5">© 2026 PARCEL MITHRA · Bengaluru, Karnataka, India</p>
           </div>
         </div>
       </footer>

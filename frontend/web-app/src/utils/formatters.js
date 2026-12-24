@@ -4,7 +4,7 @@ export function formatErrorMessage(error) {
   const apiMessage = error.response?.data?.message;
   if (apiMessage) return apiMessage;
   if (error.message === 'Network Error') {
-    return 'Unable to reach the MOVORA API server. Confirm the backend is running.';
+    return 'Unable to reach the PARCEL MITHRA API server. Confirm the backend is running.';
   }
   return error.message || 'An unexpected error occurred.';
 }
