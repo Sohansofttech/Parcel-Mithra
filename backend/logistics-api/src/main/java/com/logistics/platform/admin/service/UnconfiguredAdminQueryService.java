@@ -19,20 +19,17 @@ import com.logistics.platform.admin.dto.AdminDtos.VehicleCategoryDto;
 import com.logistics.platform.admin.dto.AdminDtos.VehicleSummaryDto;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.response.PageResponse;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
 
-import javax.sql.DataSource;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Active only when no DataSource is configured (e.g. default {@code dev} profile).
+ * Fallback used only when no {@link javax.sql.DataSource} bean exists (e.g. default {@code dev} profile).
+ * Wired by {@link com.logistics.platform.admin.config.AdminQueryServiceConfig} at instantiation time,
+ * after all auto-configurations have registered their beans.
  * Always fails honestly with HTTP 503 instead of returning fabricated KPI or record data.
  */
-@Service
-@ConditionalOnMissingBean(DataSource.class)
 public class UnconfiguredAdminQueryService implements AdminQueryService {
 
     private ApiException notConfigured() {

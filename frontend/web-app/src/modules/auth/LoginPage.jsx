@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandMark } from '@/components/common/BrandMark';
 import { Button } from '@/components/common/Button';
@@ -8,22 +8,49 @@ import { useAuth } from '@/hooks/useAuth';
 import { getPortalRouteForRole, ROUTES } from '@/constants/appConstants';
 
 export function LoginPage() {
-  const { signIn, sendPasswordReset, isAuthConfigured } = useAuth();
+  const { signIn, sendPasswordReset, completePasswordReset, passwordRecovery, isAuthConfigured } =
+    useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [mode, setMode] = useState('login');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    if (passwordRecovery) {
+      setMode('update');
+      setFeedback({
+        tone: 'success',
+        message: 'Recovery link verified. Enter a new password for your account.',
+      });
+    }
+  }, [passwordRecovery]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFeedback(null);
     setSubmitting(true);
     try {
-      if (mode === 'reset') {
+      if (mode === 'update') {
+        if (password.length < 8) {
+          throw new Error('New password must be at least 8 characters.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match.');
+        }
+        await completePasswordReset(password);
+        setPassword('');
+        setConfirmPassword('');
+        setMode('login');
+        setFeedback({
+          tone: 'success',
+          message: 'Password updated successfully. Sign in with your new password.',
+        });
+      } else if (mode === 'reset') {
         await sendPasswordReset(email);
         setFeedback({
           tone: 'success',
@@ -55,34 +82,56 @@ export function LoginPage() {
         </div>
 
         <h1 className="mt-6 font-display text-2xl font-bold text-[#0B1F4B]">
-          {mode === 'reset' ? 'Reset your password' : 'Sign in to PARCEL MITHRA'}
+          {mode === 'update'
+            ? 'Set a new password'
+            : mode === 'reset'
+              ? 'Reset your password'
+              : 'Sign in to PARCEL MITHRA'}
         </h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          {mode === 'reset'
-            ? 'Enter your registered email to receive a password recovery link.'
-            : 'Smart Logistics & Delivery Platform — authenticated via Supabase Auth and verified by Spring Boot JWT.'}
+          {mode === 'update'
+            ? 'Choose a strong password with at least 8 characters.'
+            : mode === 'reset'
+              ? 'Enter your registered email to receive a password recovery link.'
+              : 'Smart Logistics & Delivery Platform — authenticated via Supabase Auth and verified by Spring Boot JWT.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <TextInput
-            id="login-email"
-            type="email"
-            label="Work or personal email"
-            placeholder="you@company.com"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          {mode === 'login' && (
+          {mode !== 'update' && (
+            <TextInput
+              id="login-email"
+              type="email"
+              label="Work or personal email"
+              placeholder="you@company.com"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          )}
+          {(mode === 'login' || mode === 'update') && (
             <TextInput
               id="login-password"
               type="password"
-              label="Password"
-              placeholder="Enter password"
-              autoComplete="current-password"
+              label={mode === 'update' ? 'New password' : 'Password'}
+              placeholder={mode === 'update' ? 'Minimum 8 characters' : 'Enter password'}
+              autoComplete={mode === 'update' ? 'new-password' : 'current-password'}
+              minLength={mode === 'update' ? 8 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          )}
+          {mode === 'update' && (
+            <TextInput
+              id="login-confirm-password"
+              type="password"
+              label="Confirm new password"
+              placeholder="Re-enter new password"
+              autoComplete="new-password"
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
               required
             />
           )}
@@ -100,27 +149,31 @@ export function LoginPage() {
             </div>
           )}
 
-          <Button type="submit" className="w-full" disabled={submitting}>
+          <Button type="submit" className="w-full" disabled={submitting || !isAuthConfigured}>
             {submitting
               ? 'Please wait…'
-              : mode === 'reset'
-                ? 'Send reset link'
-                : 'Sign in'}
+              : mode === 'update'
+                ? 'Update password'
+                : mode === 'reset'
+                  ? 'Send reset link'
+                  : 'Sign in'}
           </Button>
         </form>
 
-        <div className="mt-4 text-center">
-          <button
-            type="button"
-            onClick={() => {
-              setFeedback(null);
-              setMode(mode === 'reset' ? 'login' : 'reset');
-            }}
-            className="text-xs font-medium text-[#1E6BFF] hover:underline"
-          >
-            {mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}
-          </button>
-        </div>
+        {mode !== 'update' && (
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(null);
+                setMode(mode === 'reset' ? 'login' : 'reset');
+              }}
+              className="text-xs font-medium text-[#1E6BFF] hover:underline"
+            >
+              {mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}
+            </button>
+          </div>
+        )}
 
         <p className="mt-6 text-center text-xs text-slate-600">
           New to PARCEL MITHRA?{' '}

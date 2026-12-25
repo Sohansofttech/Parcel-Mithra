@@ -1,5 +1,5 @@
-import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
-import { registerAccessTokenGetter } from '@/services/api/apiClient';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { registerAccessTokenGetter, registerTokenRefresher } from '@/services/api/apiClient';
 import {
   authConfig,
   getActiveSession,
@@ -10,6 +10,7 @@ import {
   signInWithEmail,
   signOutSession,
   signUpWithEmail,
+  updateUserPassword,
 } from '@/services/auth/authService';
 
 export const AuthContext = createContext(null);
@@ -19,12 +20,31 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(authConfig.isConfigured);
   const [authError, setAuthError] = useState(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   const accessToken = session?.access_token || null;
+  const accessTokenRef = useRef(accessToken);
+  accessTokenRef.current = accessToken;
 
   useEffect(() => {
-    registerAccessTokenGetter(() => accessToken);
-  }, [accessToken]);
+    // Resolve the current Supabase session for each protected API request. The
+    // in-memory context value can lag behind Supabase's automatic token refresh.
+    registerAccessTokenGetter(async () => {
+      const currentSession = await getActiveSession();
+      const currentToken = currentSession?.access_token || null;
+      accessTokenRef.current = currentToken;
+      return currentToken;
+    });
+    return () => registerAccessTokenGetter(() => null);
+  }, []);
+
+  const applySession = useCallback((nextSession) => {
+    accessTokenRef.current = nextSession?.access_token || null;
+    setSession(nextSession);
+    const mapped = mapSessionUser(nextSession);
+    setUser(mapped);
+    return mapped;
+  }, []);
 
   useEffect(() => {
     if (!authConfig.isConfigured) {
@@ -37,8 +57,7 @@ export function AuthProvider({ children }) {
     getActiveSession()
       .then((initialSession) => {
         if (!active) return;
-        setSession(initialSession);
-        setUser(mapSessionUser(initialSession));
+        applySession(initialSession);
       })
       .catch((err) => {
         if (!active) return;
@@ -48,59 +67,73 @@ export function AuthProvider({ children }) {
         if (active) setLoading(false);
       });
 
-    const subscription = onAuthStateChange((nextSession) => {
+    const subscription = onAuthStateChange((nextSession, event) => {
       if (!active) return;
-      setSession(nextSession);
-      setUser(mapSessionUser(nextSession));
+      applySession(nextSession);
       setAuthError(null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setPasswordRecovery(false);
+      }
     });
 
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [applySession]);
 
   const signIn = useCallback(async (email, password) => {
     setAuthError(null);
     const data = await signInWithEmail({ email, password });
-    setSession(data.session);
-    const mapped = mapSessionUser(data.session);
-    setUser(mapped);
-    return mapped;
-  }, []);
+    return applySession(data.session);
+  }, [applySession]);
 
   const signUp = useCallback(async ({ fullName, email, password }) => {
     setAuthError(null);
     const data = await signUpWithEmail({ fullName, email, password });
     if (data.session) {
-      setSession(data.session);
-      setUser(mapSessionUser(data.session));
+      applySession(data.session);
     }
     return data;
-  }, []);
+  }, [applySession]);
 
   const sendPasswordReset = useCallback(async (email) => {
     setAuthError(null);
     return requestPasswordReset(email);
   }, []);
 
+  const completePasswordReset = useCallback(async (newPassword) => {
+    setAuthError(null);
+    const data = await updateUserPassword(newPassword);
+    setPasswordRecovery(false);
+    return data;
+  }, []);
+
   const refresh = useCallback(async () => {
     const next = await refreshSession();
-    setSession(next);
-    setUser(mapSessionUser(next));
+    applySession(next);
     return next;
-  }, []);
+  }, [applySession]);
+
+  useEffect(() => {
+    if (!authConfig.isConfigured) {
+      registerTokenRefresher(null);
+      return undefined;
+    }
+    registerTokenRefresher(refresh);
+    return () => registerTokenRefresher(null);
+  }, [refresh]);
 
   const signOut = useCallback(async () => {
     try {
       await signOutSession();
     } finally {
-      setSession(null);
-      setUser(null);
+      applySession(null);
       setAuthError(null);
     }
-  }, []);
+  }, [applySession]);
 
   const value = useMemo(
     () => ({
@@ -112,14 +145,29 @@ export function AuthProvider({ children }) {
       isAuthConfigured: authConfig.isConfigured,
       loading,
       authError,
+      passwordRecovery,
       setLoading,
       signIn,
       signUp,
       sendPasswordReset,
+      completePasswordReset,
       refresh,
       signOut,
     }),
-    [session, user, accessToken, loading, authError, signIn, signUp, sendPasswordReset, refresh, signOut]
+    [
+      session,
+      user,
+      accessToken,
+      loading,
+      authError,
+      passwordRecovery,
+      signIn,
+      signUp,
+      sendPasswordReset,
+      completePasswordReset,
+      refresh,
+      signOut,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

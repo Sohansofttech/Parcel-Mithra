@@ -1,5 +1,8 @@
 package com.logistics.platform.admin.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logistics.platform.admin.dto.AdminDashboardDto;
 import com.logistics.platform.admin.dto.AdminDtos.AdminNotificationDto;
 import com.logistics.platform.admin.dto.AdminDtos.AuditLogDto;
@@ -19,13 +22,12 @@ import com.logistics.platform.admin.dto.AdminDtos.SupportTicketDto;
 import com.logistics.platform.admin.dto.AdminDtos.SystemSettingDto;
 import com.logistics.platform.admin.dto.AdminDtos.VehicleCategoryDto;
 import com.logistics.platform.admin.dto.AdminDtos.VehicleSummaryDto;
+import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.common.response.PageResponse;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.sql.DataSource;
@@ -35,27 +37,36 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * PostgreSQL-backed Super Admin query and workflow service aligned with migrations 001..016.
- * Active when Supabase PostgreSQL DataSource is configured ({@code dev-db} or {@code prod}).
+ * PostgreSQL-backed Super Admin query and workflow service aligned with the
+ * canonical 35-table schema under {@code database/supabase/migrations/}.
+ * Wired by {@link com.logistics.platform.admin.config.AdminQueryServiceConfig}
+ * whenever a {@link DataSource} bean is present (e.g. {@code dev-db} or {@code prod}).
  */
-@Service
-@ConditionalOnBean(DataSource.class)
 public class PostgresAdminQueryService implements AdminQueryService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
 
-    public PostgresAdminQueryService(DataSource dataSource) {
+    public PostgresAdminQueryService(DataSource dataSource, ObjectMapper objectMapper) {
         this.jdbc = new JdbcTemplate(dataSource);
+        this.objectMapper = objectMapper;
     }
 
     @Override
     @Transactional(readOnly = true)
     public AdminDashboardDto getDashboard() {
-        long customers = count("SELECT COUNT(*) FROM public.customer_profiles");
+        long customers = count(
+                "SELECT COUNT(DISTINCT c.id) FROM public.customer_profiles c " +
+                "JOIN public.profiles p ON p.id = c.user_id " +
+                "JOIN public.user_roles ur ON ur.user_id = p.id " +
+                "WHERE ur.role = 'CUSTOMER'"
+        );
         long drivers = count("SELECT COUNT(*) FROM public.driver_profiles");
         long verifiedDrivers = count("SELECT COUNT(*) FROM public.driver_profiles WHERE kyc_status = 'APPROVED'");
         long pendingKyc = count("SELECT COUNT(*) FROM public.driver_documents WHERE verification_status = 'PENDING'");
@@ -95,7 +106,7 @@ public class PostgresAdminQueryService implements AdminQueryService {
         int safePage = Math.max(0, page);
         int safeSize = clampSize(size);
         List<Object> params = new ArrayList<>();
-        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        StringBuilder where = new StringBuilder(" WHERE ur.role = 'CUSTOMER' ");
         if (hasText(search)) {
             String pattern = "%" + search.trim().toLowerCase() + "%";
             where.append(" AND (LOWER(p.full_name) LIKE ? OR LOWER(COALESCE(p.email,'')) LIKE ? OR COALESCE(p.phone,'') LIKE ? OR LOWER(COALESCE(c.company_name,'')) LIKE ?) ");
@@ -110,7 +121,9 @@ public class PostgresAdminQueryService implements AdminQueryService {
         }
 
         long total = countWithParams(
-                "SELECT COUNT(*) FROM public.customer_profiles c JOIN public.profiles p ON p.id = c.user_id " + where,
+                "SELECT COUNT(DISTINCT c.id) FROM public.customer_profiles c " +
+                "JOIN public.profiles p ON p.id = c.user_id " +
+                "JOIN public.user_roles ur ON ur.user_id = p.id " + where,
                 params
         );
 
@@ -122,7 +135,8 @@ public class PostgresAdminQueryService implements AdminQueryService {
                 "SELECT c.id, c.user_id, p.full_name, p.email, p.phone, c.customer_type, c.company_name, " +
                 "c.gst_number, c.default_city, p.account_status::TEXT, " +
                 "(SELECT COUNT(*) FROM public.bookings b WHERE b.customer_id = c.id) AS bookings_count, c.created_at " +
-                "FROM public.customer_profiles c JOIN public.profiles p ON p.id = c.user_id " + where +
+                "FROM public.customer_profiles c JOIN public.profiles p ON p.id = c.user_id " +
+                "JOIN public.user_roles ur ON ur.user_id = p.id " + where +
                 " ORDER BY c.created_at DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new CustomerSummaryDto(
                         rs.getObject("id", UUID.class),
@@ -200,7 +214,7 @@ public class PostgresAdminQueryService implements AdminQueryService {
                 targetUserId
         );
         recordAudit(adminUserId, "UPDATE_CUSTOMER_STATUS", "CUSTOMER", customerId, reason,
-                "{\"newStatus\":\"" + status.trim().toUpperCase() + "\"}");
+                Map.of("newStatus", status.trim().toUpperCase()));
     }
 
     @Override
@@ -317,8 +331,11 @@ public class PostgresAdminQueryService implements AdminQueryService {
             params.add(pattern);
         }
         if (hasText(categoryCode)) {
+            TwoWheelerCategory approved = TwoWheelerCategory.requireAllowed(categoryCode);
             where.append(" AND vc.code = ? ");
-            params.add(categoryCode.trim().toUpperCase());
+            params.add(approved.name());
+        } else {
+            where.append(" AND vc.code IN ('MOTORCYCLE', 'SCOOTER', 'ELECTRIC_TWO_WHEELER') ");
         }
         long total = countWithParams(
                 "SELECT COUNT(*) FROM public.vehicles v JOIN public.driver_profiles d ON d.id = v.driver_id " +
@@ -548,7 +565,7 @@ public class PostgresAdminQueryService implements AdminQueryService {
                 Timestamp.from(now)
         );
         recordAudit(adminUserId, "KYC_" + newStatus, "DRIVER_DOCUMENT", documentId, reason,
-                "{\"driverId\":\"" + row.driverId() + "\",\"driverKycStatus\":\"" + driverStatus + "\"}");
+                Map.of("driverId", row.driverId().toString(), "driverKycStatus", driverStatus));
 
         return new KycDecisionResponse(documentId, row.driverId(), newStatus, driverStatus, reason, adminUserId, now);
     }
@@ -578,7 +595,8 @@ public class PostgresAdminQueryService implements AdminQueryService {
     public List<VehicleCategoryDto> listVehicleCategories() {
         return jdbc.query(
                 "SELECT id, code, display_name, description, max_payload_kg, cargo_length_ft, cargo_width_ft, cargo_height_ft, is_active " +
-                "FROM public.vehicle_categories ORDER BY sort_order, display_name",
+                "FROM public.vehicle_categories WHERE code IN ('MOTORCYCLE', 'SCOOTER', 'ELECTRIC_TWO_WHEELER') " +
+                "ORDER BY sort_order, display_name",
                 (rs, i) -> new VehicleCategoryDto(
                         rs.getObject("id", UUID.class),
                         rs.getString("code"),
@@ -707,7 +725,7 @@ public class PostgresAdminQueryService implements AdminQueryService {
         int safeSize = clampSize(size);
         long total = count("SELECT COUNT(*) FROM public.admin_audit_logs");
         List<AuditLogDto> items = jdbc.query(
-                "SELECT id, admin_user_id, action, resource_type, resource_id, reason, created_at " +
+                "SELECT id, admin_user_id, action, resource_type, resource_id, reason, metadata::TEXT AS metadata_json, created_at " +
                 "FROM public.admin_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new AuditLogDto(
                         rs.getObject("id", UUID.class),
@@ -716,7 +734,7 @@ public class PostgresAdminQueryService implements AdminQueryService {
                         rs.getString("resource_type"),
                         rs.getObject("resource_id", UUID.class),
                         rs.getString("reason"),
-                        Collections.emptyMap(),
+                        parseMetadata(rs.getString("metadata_json")),
                         toInstant(rs.getTimestamp("created_at"))
                 ),
                 safeSize, safePage * safeSize
@@ -739,12 +757,29 @@ public class PostgresAdminQueryService implements AdminQueryService {
         );
     }
 
-    private void recordAudit(UUID adminUserId, String action, String resourceType, UUID resourceId, String reason, String metadataJson) {
+    private void recordAudit(UUID adminUserId, String action, String resourceType, UUID resourceId, String reason, Map<String, Object> metadata) {
+        String metadataJson;
+        try {
+            metadataJson = objectMapper.writeValueAsString(metadata != null ? metadata : Collections.emptyMap());
+        } catch (JsonProcessingException ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "AUDIT_SERIALIZATION_ERROR", "Failed to serialize audit metadata.");
+        }
         jdbc.update(
                 "INSERT INTO public.admin_audit_logs (admin_user_id, action, resource_type, resource_id, reason, metadata) " +
                 "VALUES (?, ?, ?, ?, ?, ?::JSONB)",
                 adminUserId, action, resourceType, resourceId, reason, metadataJson
         );
+    }
+
+    private Map<String, Object> parseMetadata(String json) {
+        if (!hasText(json)) {
+            return Collections.emptyMap();
+        }
+        try {
+            return objectMapper.readValue(json, MAP_TYPE);
+        } catch (JsonProcessingException ex) {
+            return Collections.emptyMap();
+        }
     }
 
     private String bookingSelectSql(String whereClause) {

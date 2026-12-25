@@ -1,9 +1,10 @@
 import apiClient from './apiClient';
+import { IS_DEV_DIRECT_PORTAL_MODE, LOCAL_ADMIN_DASHBOARD_PREVIEW } from '@/constants/appConstants';
 
 /**
  * Super Admin REST API client.
- * All requests go strictly to the Java Spring Boot backend (/api/v1/admin/**).
- * Never queries privileged tables directly from the browser.
+ * Requests go to the Java Spring Boot API; local preview requests use dedicated
+ * read-only /api/v1/dev/** endpoints and never query database tables in the browser.
  */
 function cleanParams(params = {}) {
   return Object.fromEntries(
@@ -14,6 +15,19 @@ function cleanParams(params = {}) {
 export const adminApi = {
   getDashboard: (signal) =>
     apiClient.get('/admin/dashboard', { signal }).then((res) => res.data),
+
+  /**
+   * Local development-only read-only preview endpoints. Backend requires the dev-db profile,
+   * an explicit local preview flag, and a loopback request; production admin routes stay protected.
+   */
+  ...(IS_DEV_DIRECT_PORTAL_MODE || LOCAL_ADMIN_DASHBOARD_PREVIEW
+    ? {
+        getDevDashboard: (signal) =>
+          apiClient.get('/dev/dashboard', { signal, skipAuth: true }).then((res) => res.data),
+        getDevCustomers: (signal) =>
+          apiClient.get('/dev/customers', { signal, skipAuth: true }).then((res) => res.data),
+      }
+    : {}),
 
   getCustomers: (params, signal) =>
     apiClient.get('/admin/customers', { params: cleanParams(params), signal }).then((res) => res.data),

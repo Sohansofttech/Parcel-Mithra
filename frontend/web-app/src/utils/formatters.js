@@ -1,6 +1,11 @@
+import { IS_DEV_DIRECT_PORTAL_MODE } from '@/constants/appConstants';
+
 export function formatErrorMessage(error) {
   if (!error) return 'An unexpected error occurred.';
   if (typeof error === 'string') return error;
+  if (error.response?.status === 401 && IS_DEV_DIRECT_PORTAL_MODE) {
+    return 'Protected backend data is unavailable in unauthenticated local development mode.';
+  }
   const apiMessage = error.response?.data?.message;
   if (apiMessage) return apiMessage;
   if (error.response?.status === 401) {
@@ -19,7 +24,7 @@ export function formatErrorMessage(error) {
 }
 
 export function formatCurrencyINR(amount) {
-  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '—';
+  if (amount === null || amount === undefined || (typeof amount === 'string' && amount.trim() === '') || Number.isNaN(Number(amount))) return '—';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
@@ -38,7 +43,7 @@ export function formatDateTime(value) {
 }
 
 export function formatNumber(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '') || Number.isNaN(Number(value))) return '—';
   return new Intl.NumberFormat('en-IN').format(Number(value));
 }
 

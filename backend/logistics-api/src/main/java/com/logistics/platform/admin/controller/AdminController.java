@@ -22,6 +22,7 @@ import com.logistics.platform.admin.dto.AdminDtos.VehicleCategoryDto;
 import com.logistics.platform.admin.dto.AdminDtos.VehicleSummaryDto;
 import com.logistics.platform.admin.service.AdminQueryService;
 import com.logistics.platform.common.constants.ApiConstants;
+import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.common.response.PageResponse;
 import com.logistics.platform.security.CurrentUserService;
@@ -111,14 +112,18 @@ public class AdminController {
     }
 
     @GetMapping("/vehicles")
-    @Operation(summary = "List registered fleet vehicles")
+    @Operation(summary = "List registered two-wheeler delivery vehicles")
     public ResponseEntity<ApiResponse<PageResponse<VehicleSummaryDto>>> listVehicles(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return ok(adminService.listVehicles(search, category, page, size), "Vehicles retrieved");
+        String validatedCategory = null;
+        if (category != null && !category.isBlank()) {
+            validatedCategory = TwoWheelerCategory.requireAllowed(category).name();
+        }
+        return ok(adminService.listVehicles(search, validatedCategory, page, size), "Two-wheeler vehicles retrieved");
     }
 
     @GetMapping("/bookings")

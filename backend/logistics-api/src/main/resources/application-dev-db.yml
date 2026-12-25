@@ -22,6 +22,20 @@ spring:
       ddl-auto: validate
     show-sql: false
 
+# Local Supabase JWT verification defaults for this dev-only profile. Explicit
+# environment values take precedence; production profiles have no such defaults.
+app:
+  supabase:
+    jwt:
+      issuer: ${SUPABASE_JWT_ISSUER_URI:https://nhhfccgxdngwkgklyfhh.supabase.co/auth/v1}
+      jwks-uri: ${SUPABASE_JWKS_URI:https://nhhfccgxdngwkgklyfhh.supabase.co/auth/v1/.well-known/jwks.json}
+
+# Must be explicitly enabled for the loopback-only, read-only Super Admin preview.
+# The endpoint is absent unless this is true AND the dev-db profile is active.
+parcelmithra:
+  dev-preview:
+    enabled: ${LOCAL_SUPER_ADMIN_PREVIEW_ENABLED:false}
+
 logging:
   level:
     com.logistics.platform: DEBUG

@@ -4,9 +4,14 @@ import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.config.CorsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+
+import javax.sql.DataSource;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -14,6 +19,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -36,21 +42,31 @@ public class SecurityConfig {
     private final SupabaseJwtProperties jwtProperties;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
+    private final Environment environment;
+    private final ObjectProvider<DataSource> dataSourceProvider;
 
     public SecurityConfig(
             CorsProperties corsProperties,
             SupabaseJwtProperties jwtProperties,
             RestAuthenticationEntryPoint authenticationEntryPoint,
-            RestAccessDeniedHandler accessDeniedHandler
+            RestAccessDeniedHandler accessDeniedHandler,
+            Environment environment,
+            ObjectProvider<DataSource> dataSourceProvider
     ) {
         this.corsProperties = corsProperties;
         this.jwtProperties = jwtProperties;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
+        this.environment = environment;
+        this.dataSourceProvider = dataSourceProvider;
     }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        boolean allowDevDashboard = environment.acceptsProfiles(Profiles.of("dev-db"))
+                && !environment.acceptsProfiles(Profiles.of("prod"))
+                && environment.getProperty("parcelmithra.dev-preview.enabled", Boolean.class, false);
+
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -59,24 +75,41 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
                 )
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/health").permitAll()
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
-                        .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
-                        .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")
-                        .anyRequest().authenticated()
-                );
+                .authorizeHttpRequests(auth -> {
+                    auth
+                            .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                            .requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/health").permitAll()
+                            .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                            .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    if (allowDevDashboard) {
+                        log.warn("Local dev-only read-only preview endpoints permitted under /dev/** (dev-db profile, explicit flag, loopback only). Path prefix: {}.",
+                                ApiConstants.API_V1_PREFIX);
+                        auth.requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/dev/**").permitAll();
+                    }
+                    auth
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")
+                            .anyRequest().authenticated();
+                });
 
         if (jwtProperties.isConfigured()) {
-            log.info("Supabase JWT resource server enabled using configured JWKS URI.");
+            DataSource dataSource = dataSourceProvider.getIfAvailable();
+            if (dataSource != null) {
+                log.info("Supabase JWT resource server enabled (issuerConfigured={}, jwksConfigured={}, databaseRoleLookup=true).",
+                        jwtProperties.getIssuer() != null && !jwtProperties.getIssuer().isBlank(),
+                        jwtProperties.getJwksUri() != null && !jwtProperties.getJwksUri().isBlank());
+            } else {
+                log.info("Supabase JWT resource server enabled (issuerConfigured={}, jwksConfigured={}, databaseRoleLookup=false).",
+                        jwtProperties.getIssuer() != null && !jwtProperties.getIssuer().isBlank(),
+                        jwtProperties.getJwksUri() != null && !jwtProperties.getJwksUri().isBlank());
+            }
+            SupabaseJwtAuthenticationConverter jwtConverter = new SupabaseJwtAuthenticationConverter(dataSource);
             http.oauth2ResourceServer(oauth2 -> oauth2
                     .authenticationEntryPoint(authenticationEntryPoint)
                     .jwt(jwt -> jwt
                             .decoder(buildJwtDecoder())
-                            .jwtAuthenticationConverter(new SupabaseJwtAuthenticationConverter())
+                            .jwtAuthenticationConverter(jwtConverter)
                     )
             );
         } else {
@@ -87,7 +120,11 @@ public class SecurityConfig {
     }
 
     private JwtDecoder buildJwtDecoder() {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwtProperties.getJwksUri()).build();
+        // Supabase's configured JWKS publishes an ES256 signing key. Nimbus's
+        // JWK-set builder defaults to RS256, which rejects that valid key.
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwtProperties.getJwksUri())
+                .jwsAlgorithm(SignatureAlgorithm.ES256)
+                .build();
         OAuth2TokenValidator<Jwt> validator = (jwtProperties.getIssuer() != null && !jwtProperties.getIssuer().isBlank())
                 ? JwtValidators.createDefaultWithIssuer(jwtProperties.getIssuer())
                 : new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault());

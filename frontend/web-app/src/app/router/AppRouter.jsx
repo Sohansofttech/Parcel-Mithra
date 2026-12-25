@@ -1,12 +1,12 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Bell,
+  Bike,
   ClipboardList,
   CreditCard,
   MapPin,
   Navigation,
   PackagePlus,
-  Truck,
   Wallet,
 } from 'lucide-react';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
@@ -33,16 +33,25 @@ import { AdminNotificationsPage } from '@/modules/admin/AdminNotificationsPage';
 import { AdminSettingsPage } from '@/modules/admin/AdminSettingsPage';
 import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
-import { ROLES, ROUTES } from '@/constants/appConstants';
+import { IS_DEV_DIRECT_PORTAL_MODE, ROLES, ROUTES } from '@/constants/appConstants';
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path={ROUTES.HOME} element={<LandingPage />} />
-        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
-        <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
+        {IS_DEV_DIRECT_PORTAL_MODE ? (
+          <>
+            <Route path="/auth/*" element={<Navigate to={ROUTES.HOME} replace />} />
+            <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
+          </>
+        ) : (
+          <>
+            <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+            <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+            <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
+          </>
+        )}
 
         {/* Customer Portal */}
         <Route
@@ -59,8 +68,8 @@ export function AppRouter() {
             element={
               <ModulePlaceholderPage
                 icon={PackagePlus}
-                title="Book a Vehicle"
-                description="Pickup/drop location selection, vehicle tier choice, and fare estimation."
+                title="Book a Two-Wheeler"
+                description="Pickup/drop location selection, motorcycle/scooter/electric bike choice (up to 50 kg), and fare estimation."
                 plannedEndpoint="POST /api/v1/bookings/estimate"
               />
             }
@@ -69,9 +78,9 @@ export function AppRouter() {
             path="bookings"
             element={
               <ModulePlaceholderPage
-                icon={Truck}
+                icon={Bike}
                 title="My Bookings"
-                description="View active, scheduled, and completed freight trips."
+                description="View active, scheduled, and completed two-wheeler parcel deliveries."
                 plannedEndpoint="GET /api/v1/bookings"
               />
             }
@@ -144,9 +153,9 @@ export function AppRouter() {
             path="vehicle"
             element={
               <ModulePlaceholderPage
-                icon={Truck}
-                title="My Vehicle"
-                description="Manage registered vehicle details, RC/insurance documents, and capacity."
+                icon={Bike}
+                title="My Two-Wheeler"
+                description="Manage registered motorcycle, scooter, or electric two-wheeler details, RC/insurance documents, and payload capacity (max 50 kg)."
                 plannedEndpoint="GET /api/v1/vehicles"
               />
             }

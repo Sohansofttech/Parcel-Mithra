@@ -4,6 +4,50 @@ export const ROLES = Object.freeze({
   SUPER_ADMIN: 'SUPER_ADMIN',
 });
 
+const isLocalhost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === '::1');
+
+/**
+ * Localhost-only preview mode enabling direct navigation across all portals and
+ * Super Admin modules without showing `/auth/login`.
+ *
+ * SECURITY:
+ * - Always forced to `false` in production builds (`import.meta.env.DEV === false`).
+ * - Restricted to localhost hostnames (`localhost`, `127.0.0.1`, `::1`).
+ * - Set `VITE_AUTH_REQUIRED=true` or `VITE_LOCAL_DEMO_MODE=false` to enforce login locally.
+ * - Never bypasses Spring Security, Supabase RLS, or backend SUPER_ADMIN authorization.
+ * - Never exposes real PII, KYC documents, tokens, or credentials without authentication.
+ */
+export const LOCAL_DEMO_MODE =
+  import.meta.env.DEV &&
+  isLocalhost &&
+  String(import.meta.env.VITE_LOCAL_DEMO_MODE || 'true').toLowerCase() !== 'false' &&
+  String(import.meta.env.VITE_AUTH_REQUIRED || '').toLowerCase() !== 'true';
+
+export const IS_DEV_DIRECT_PORTAL_MODE = LOCAL_DEMO_MODE;
+
+/**
+ * Read-only Super Admin dashboard and customer preview for local development.
+ * Only these two UI routes bypass the frontend guard; backend preview APIs have
+ * a separate dev-db + explicit flag + loopback gate, and production admin APIs remain protected.
+ */
+const localAdminPreviewSetting = String(import.meta.env.VITE_LOCAL_ADMIN_DASHBOARD_PREVIEW || '')
+  .trim()
+  .toLowerCase();
+const localAuthRequired = String(import.meta.env.VITE_AUTH_REQUIRED || '').toLowerCase() === 'true';
+
+// Explicit preview=true opts into the localhost read-only preview even when
+// VITE_AUTH_REQUIRED is true. Otherwise auth-required mode disables preview.
+export const LOCAL_ADMIN_DASHBOARD_PREVIEW =
+  import.meta.env.DEV &&
+  isLocalhost &&
+  (localAdminPreviewSetting
+    ? localAdminPreviewSetting === 'true'
+    : !localAuthRequired);
+
 export const BOOKING_STATUS = Object.freeze({
   DRAFT: 'DRAFT',
   REQUESTED: 'REQUESTED',
@@ -49,6 +93,29 @@ export const ROUTES = Object.freeze({
   SUPER_ADMIN_PROFILE: '/super-admin/profile',
   UNAUTHORIZED: '/unauthorized',
 });
+
+export const MAX_TWO_WHEELER_PAYLOAD_KG = 50;
+
+export const TWO_WHEELER_CATEGORIES = Object.freeze([
+  Object.freeze({
+    code: 'MOTORCYCLE',
+    label: 'Motorcycle',
+    description: 'Petrol/commuter motorcycles for fast parcel and document delivery.',
+    maxPayloadKg: 25,
+  }),
+  Object.freeze({
+    code: 'SCOOTER',
+    label: 'Scooter',
+    description: 'Urban scooters with footboard and rear box capacity for everyday parcels.',
+    maxPayloadKg: 30,
+  }),
+  Object.freeze({
+    code: 'ELECTRIC_TWO_WHEELER',
+    label: 'Electric Two-Wheeler',
+    description: 'Zero-emission electric bikes and scooters for eco-friendly city deliveries.',
+    maxPayloadKg: 50,
+  }),
+]);
 
 export function getPortalRouteForRole(role) {
   switch (role) {

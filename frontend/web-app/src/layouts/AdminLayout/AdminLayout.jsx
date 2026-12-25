@@ -2,24 +2,24 @@ import { Outlet } from 'react-router-dom';
 import {
   BarChart3,
   Bell,
+  Bike,
   ClipboardList,
   FileCheck2,
   Layers,
   LifeBuoy,
   MapPin,
   Settings,
-  Truck,
   UserCog,
   Users,
 } from 'lucide-react';
 import { PortalShell } from '@/components/navigation/PortalShell';
-import { ROUTES } from '@/constants/appConstants';
+import { LOCAL_DEMO_MODE, ROUTES } from '@/constants/appConstants';
 
 const NAV_ITEMS = [
   { to: ROUTES.SUPER_ADMIN_DASHBOARD, label: 'Dashboard', icon: BarChart3 },
   { to: ROUTES.SUPER_ADMIN_CUSTOMERS, label: 'Customers', icon: Users },
   { to: ROUTES.SUPER_ADMIN_DRIVERS, label: 'Drivers', icon: UserCog },
-  { to: ROUTES.SUPER_ADMIN_VEHICLES, label: 'Vehicles', icon: Truck },
+  { to: ROUTES.SUPER_ADMIN_VEHICLES, label: 'Two-Wheelers', icon: Bike },
   { to: ROUTES.SUPER_ADMIN_BOOKINGS, label: 'Bookings', icon: ClipboardList },
   { to: ROUTES.SUPER_ADMIN_KYC, label: 'KYC Centre', icon: FileCheck2 },
   { to: ROUTES.SUPER_ADMIN_ZONES, label: 'Service Zones', icon: MapPin },
@@ -37,7 +37,7 @@ export function AdminLayout() {
       roleLabel="SUPER_ADMIN"
       navItems={NAV_ITEMS}
       tone="dark"
-      accentBadge="RBAC Enforced"
+      accentBadge={LOCAL_DEMO_MODE ? 'LOCAL DEMO MODE' : 'RBAC Enforced'}
     >
       <Outlet />
     </PortalShell>

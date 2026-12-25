@@ -68,7 +68,7 @@ export function AdminSupportPage() {
                 <tr>
                   <th className="px-4 py-3">{tab === 'tickets' ? 'Ticket #' : 'Booking #'}</th>
                   <th className="px-4 py-3">{tab === 'tickets' ? 'Subject' : 'Reason'}</th>
-                  <th className="px-4 py-3">{tab === 'tickets' ? 'Priority' : 'Status'}</th>
+                  <th className="px-4 py-3">{tab === 'tickets' ? 'Priority' : 'Description'}</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Created</th>
                 </tr>

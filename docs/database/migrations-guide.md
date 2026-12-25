@@ -1,26 +1,40 @@
-# PARCEL MITHRA — Migration Execution & Safety Guide
+# PARCEL MITHRA — Canonical 35-Table Migration Execution Guide
 
-> **Current Status:** Migrations `001`–`016` are **CREATED AND REVIEWED IN GIT**, and have **NOT** been executed against the live Supabase project (`nhhfccgxdngwkgklyfhh`).
+Target: **Supabase PostgreSQL 17** (`nhhfccgxdngwkgklyfhh`, `ap-south-1` Mumbai)
+Status: **Ready for team review & manual execution — NOT applied to production.**
 
-## Pre-Execution Checklist
+## Option A — Supabase SQL Editor (Single Atomic Run)
 
-1. Reinspect live Supabase tables and migration history via Supabase Dashboard or MCP plugin.
-2. Confirm team agreement (Member 4, Member 5, Member 6) on shared entities and column names.
-3. Confirm you are **NOT** running the superseded v0 drafts (`001_initial_schema.sql`, `policies/001_rls_policies.sql`).
-4. Run inside a transaction per file or via Supabase CLI `supabase db push` in a staging/dev branch first.
+1. Confirm target project **PARCEL MITHRA** (`nhhfccgxdngwkgklyfhh`) is empty and backed up.
+2. Open **SQL Editor → New Query**.
+3. Paste the full contents of `database/manual/parcel_mithra_canonical_35_table_consolidated.sql`.
+4. Click **Run** (wrapped in `BEGIN; ... COMMIT;` — rolls back automatically on any error).
+5. Enable the **Custom Access Token Hook**:
+   - Go to **Authentication → Hooks → Customize Access Token (JWT) Claims**.
+   - Select `public.custom_access_token_hook`.
+   - Save. New/refreshed JWTs now include trusted `app_metadata.role` and `user_role` from `public.user_roles`.
+6. *(Optional manual step)* Create the 5 private Storage buckets (`driver-documents`, `vehicle-documents`, `profile-avatars`, `booking-attachments`, `support-attachments`) and run Step 2 of `database/supabase/storage/recommended_storage_policies.sql`.
+7. Run **Database → Advisors → Security & Performance** and verify zero critical warnings.
 
-## Execution Order
+## Option B — Supabase CLI (Versioned Migrations)
 
-Run strictly in numeric order:
+```bash
+supabase link --project-ref nhhfccgxdngwkgklyfhh
+supabase db push --dry-run
+supabase db push
+```
+*(Uses `database/supabase/migrations/20261224150001..12_*.sql`.)*
 
-`001_core_identity_and_roles.sql` → `002_customer_profiles_and_addresses.sql` → `003_driver_profiles_and_documents.sql` → `004_vehicle_fleet_and_categories.sql` → `005_service_zones_and_coverage.sql` → `006_booking_and_booking_history.sql` → `007_pricing_and_quotes.sql` → `008_dispatch_and_assignments.sql` → `009_trip_tracking.sql` → `010_payments_and_refunds.sql` → `011_support_and_disputes.sql` → `012_notifications_and_announcements.sql` → `013_admin_audit_and_system_settings.sql` → `014_indexes_and_constraints.sql` → `015_rls_policies_and_grants.sql` → `016_storage_security_and_helpers.sql`
+## Connecting Spring Boot (`dev-db` / `prod`)
 
-## Connecting Spring Boot After Migration
+1. Copy exact JDBC connection details from Supabase Dashboard → **Connect** (use Session Pooler for IPv4-only environments with `sslmode=require`).
+2. Populate `backend/logistics-api/.env` (never commit):
+   - `SUPABASE_DB_URL`
+   - `SUPABASE_DB_USERNAME`
+   - `SUPABASE_DB_PASSWORD`
+   - `SUPABASE_JWT_ISSUER_URI`
+   - `SUPABASE_JWKS_URI`
+3. Start with `--spring.profiles.active=dev-db`.
+4. Probe `GET /api/v1/health` and verify `"databaseStatus":"CONNECTED"` and `"authStatus":"CONFIGURED"`.
 
-1. Open Supabase Dashboard → Project `nhhfccgxdngwkgklyfhh` → **Connect**.
-2. Copy the exact JDBC connection details (use **Session Pooler** on IPv4-only environments with `?sslmode=require`).
-3. Set `SUPABASE_DB_URL`, `SUPABASE_DB_USERNAME`, `SUPABASE_DB_PASSWORD`, `SUPABASE_JWT_ISSUER_URI`, and `SUPABASE_JWKS_URI` in `backend/logistics-api/.env`.
-4. Start the backend with `--spring.profiles.active=dev-db`.
-5. Verify `GET /api/v1/health` reports `"databaseStatus":"CONNECTED"` and `"authStatus":"CONFIGURED"`.
-
-> **Never** use `spring.jpa.hibernate.ddl-auto=update` in production.
+> **Never** use `ddl-auto=update` in production and **never** mix Flyway with Supabase CLI on the same database.

@@ -51,8 +51,8 @@ export async function getActiveSession() {
 
 export function onAuthStateChange(callback) {
   if (!supabase) return { unsubscribe: () => {} };
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(session);
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    callback(session, event);
   });
   return { unsubscribe: () => data.subscription.unsubscribe() };
 }
@@ -85,6 +85,13 @@ export async function requestPasswordReset(email) {
     redirectTo: `${window.location.origin}/auth/login`,
   });
   if (error) throw new Error(error.message || 'Unable to send password reset email.');
+}
+
+export async function updateUserPassword(newPassword) {
+  const client = requireClient();
+  const { data, error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(error.message || 'Unable to update password.');
+  return data;
 }
 
 export async function signOutSession() {

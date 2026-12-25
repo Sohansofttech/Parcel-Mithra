@@ -22,7 +22,13 @@ erDiagram
     driver_profiles ||--o{ driver_verifications : "audited_by"
     driver_profiles ||--o{ vehicles : "owns"
     driver_profiles ||--o{ driver_assignments : "receives"
+    driver_profiles ||--o{ driver_earnings : "earns"
     driver_profiles ||--o{ bookings : "fulfills"
+
+    customer_profiles ||--o{ reviews : "writes"
+    driver_profiles ||--o{ reviews : "receives"
+    bookings ||--o| reviews : "rated_by"
+    bookings ||--o{ driver_earnings : "generates"
 
     vehicle_categories ||--o{ vehicles : "classifies"
     vehicle_categories ||--o{ service_zone_coverage : "enabled_in"
@@ -53,4 +59,5 @@ erDiagram
 - **Financial Precision**: All INR columns use `NUMERIC(12, 2)`. No raw card numbers or CVVs are stored — only Razorpay IDs and `signature_verified`.
 - **Private Documents**: `driver_documents` and `vehicle_documents` store private Storage bucket paths, never public URLs.
 - **Auditability**: Every KYC decision writes to both `driver_verifications` and `admin_audit_logs`; customer status updates write to `admin_audit_logs`.
+- **Two-Wheeler-Only Fleet**: `vehicle_categories.code` is constrained via `CHECK` to `MOTORCYCLE`, `SCOOTER`, and `ELECTRIC_TWO_WHEELER`. Payload capacity (`vehicle_categories.max_payload_kg`, `vehicles.payload_capacity_kg`) and `bookings.estimated_weight_kg` are constrained to `> 0 AND <= 50.00 kg`.
 - **No Uncontrolled Statuses**: Core lifecycle fields use PostgreSQL `ENUM`s or strict `CHECK` constraints.

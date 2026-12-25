@@ -3,7 +3,7 @@ import { LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAuth } from '@/hooks/useAuth';
-import { ROUTES } from '@/constants/appConstants';
+import { IS_DEV_DIRECT_PORTAL_MODE, ROUTES } from '@/constants/appConstants';
 import { PageHeader } from './components/AdminUi';
 
 export function AdminProfilePage() {
@@ -12,14 +12,18 @@ export function AdminProfilePage() {
 
   const handleSignOut = async () => {
     await signOut();
-    navigate(ROUTES.LOGIN, { replace: true });
+    navigate(IS_DEV_DIRECT_PORTAL_MODE ? ROUTES.HOME : ROUTES.LOGIN, { replace: true });
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Profile & Session Security"
-        description="Inspect your authenticated role claim, Supabase session state, and sign-out controls."
+        description={
+          IS_DEV_DIRECT_PORTAL_MODE
+            ? 'Direct local-development portal navigation is active. Backend APIs remain protected by Spring Security.'
+            : 'Inspect your authenticated role claim, Supabase session state, and sign-out controls.'
+        }
       />
 
       <div className="grid gap-6 md:grid-cols-2">
@@ -31,7 +35,9 @@ export function AdminProfilePage() {
           <dl className="mt-4 space-y-3 text-sm">
             <div>
               <dt className="text-xs font-medium text-slate-500">Full name</dt>
-              <dd className="font-semibold text-slate-900">{user?.fullName || 'Not signed in'}</dd>
+              <dd className="font-semibold text-slate-900">
+                {user?.fullName || (IS_DEV_DIRECT_PORTAL_MODE ? 'Local dev preview (no session)' : 'Not signed in')}
+              </dd>
             </div>
             <div>
               <dt className="text-xs font-medium text-slate-500">Email</dt>
@@ -40,16 +46,20 @@ export function AdminProfilePage() {
             <div>
               <dt className="text-xs font-medium text-slate-500">Authoritative Role (app_metadata)</dt>
               <dd className="mt-1">
-                <StatusBadge tone={role === 'SUPER_ADMIN' ? 'success' : 'warning'}>
-                  {role || 'NONE'}
+                <StatusBadge tone={role === 'SUPER_ADMIN' ? 'success' : IS_DEV_DIRECT_PORTAL_MODE ? 'info' : 'warning'}>
+                  {role || (IS_DEV_DIRECT_PORTAL_MODE ? 'DEV_PREVIEW' : 'NONE')}
                 </StatusBadge>
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium text-slate-500">Supabase Auth Config</dt>
+              <dt className="text-xs font-medium text-slate-500">Frontend Navigation Mode</dt>
               <dd className="mt-1">
-                <StatusBadge tone={isAuthConfigured ? 'success' : 'warning'}>
-                  {isAuthConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED'}
+                <StatusBadge tone={IS_DEV_DIRECT_PORTAL_MODE ? 'info' : isAuthConfigured ? 'success' : 'warning'}>
+                  {IS_DEV_DIRECT_PORTAL_MODE
+                    ? 'DEV_DIRECT_PORTAL_MODE'
+                    : isAuthConfigured
+                      ? 'AUTH_CONFIGURED'
+                      : 'NOT_CONFIGURED'}
                 </StatusBadge>
               </dd>
             </div>

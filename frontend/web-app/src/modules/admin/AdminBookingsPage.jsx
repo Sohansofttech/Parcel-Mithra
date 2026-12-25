@@ -4,20 +4,29 @@ import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { useAuth } from '@/hooks/useAuth';
 import { adminApi } from '@/services/api/adminService';
-import { BOOKING_STATUS } from '@/constants/appConstants';
+import { BOOKING_STATUS, LOCAL_DEMO_MODE } from '@/constants/appConstants';
 import { formatCurrencyINR, formatDateTime, formatErrorMessage } from '@/utils/formatters';
-import { ApiErrorBanner, PageHeader, PaginationBar } from './components/AdminUi';
+import { ApiErrorBanner, LocalDemoBanner, PageHeader, PaginationBar } from './components/AdminUi';
 
 export function AdminBookingsPage() {
+  const { accessToken } = useAuth();
+  const demoPreview = LOCAL_DEMO_MODE && !accessToken;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState({ items: [], totalPages: 0, totalElements: 0 });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!demoPreview);
   const [error, setError] = useState(null);
 
   const load = useCallback(async (signal) => {
+    if (demoPreview) {
+      setLoading(false);
+      setError(null);
+      setResult({ items: [], totalPages: 0, totalElements: 0 });
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -29,7 +38,7 @@ export function AdminBookingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, page]);
+  }, [demoPreview, search, status, page]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,6 +93,7 @@ export function AdminBookingsPage() {
           ))}
         </select>
       </div>
+      {demoPreview && <LocalDemoBanner moduleName="Booking Management" />}
       <ApiErrorBanner message={error} onRetry={() => load()} />
       {loading && <LoadingState label="Loading bookings…" />}
       {!loading && !error && result.items.length === 0 && (
@@ -98,7 +108,7 @@ export function AdminBookingsPage() {
                   <th className="px-4 py-3">Booking #</th>
                   <th className="px-4 py-3">Customer</th>
                   <th className="px-4 py-3">Driver</th>
-                  <th className="px-4 py-3">Vehicle</th>
+                  <th className="px-4 py-3">Two-Wheeler</th>
                   <th className="px-4 py-3">Amount</th>
                   <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3">Status</th>

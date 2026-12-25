@@ -1,8 +1,73 @@
-import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, ChevronLeft, ChevronRight, Info, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { IS_DEV_DIRECT_PORTAL_MODE, LOCAL_DEMO_MODE, ROUTES } from '@/constants/appConstants';
+
+export function LocalDemoBanner({ moduleName = 'this module' }) {
+  if (!LOCAL_DEMO_MODE) return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-[#0B1F4B]"
+    >
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1E6BFF]" />
+      <div>
+        <p className="font-semibold">
+          LOCAL DEMO MODE · Read-only preview (protected backend data hidden)
+        </p>
+        <p className="mt-0.5 text-slate-700">
+          Real sensitive records in {moduleName} stay protected by Spring Security and Supabase
+          RLS. No mock API success responses or real PII are exposed. Set{' '}
+          <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px]">
+            VITE_AUTH_REQUIRED=true
+          </code>{' '}
+          and sign in as a <code className="font-mono text-[11px]">SUPER_ADMIN</code> to view live
+          protected records and perform actions.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export function ApiErrorBanner({ message, onRetry }) {
   if (!message) return null;
+  const isAuthError =
+    /protected backend data|authentication required|access denied|sign in/i.test(message);
+
+  if (isAuthError) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900"
+      >
+        <div className="flex items-start gap-2.5">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <div>
+            <p className="font-semibold">{message}</p>
+            <p className="mt-0.5 text-xs text-amber-800">
+              {IS_DEV_DIRECT_PORTAL_MODE
+                ? 'To manage Customers, Drivers, Two-Wheelers, Bookings, KYC, Zones, Categories, Support, Notifications, and Settings, configure Supabase Auth in frontend/web-app/.env, set VITE_AUTH_REQUIRED=true, and sign in as a SUPER_ADMIN.'
+                : 'Sign in with an active SUPER_ADMIN account provisioned in public.user_roles.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {!IS_DEV_DIRECT_PORTAL_MODE && (
+            <Link to={ROUTES.LOGIN}>
+              <Button size="sm">Sign in</Button>
+            </Link>
+          )}
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       role="alert"

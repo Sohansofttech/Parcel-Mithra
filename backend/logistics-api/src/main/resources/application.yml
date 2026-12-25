@@ -1,6 +1,10 @@
 spring:
   application:
     name: logistics-api
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/logistics-api/.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
