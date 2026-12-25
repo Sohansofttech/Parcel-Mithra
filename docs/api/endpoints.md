@@ -2,57 +2,53 @@
 
 Base URL: `http://localhost:8080/api/v1`
 
-## Response Envelope
-
-All endpoints return:
+## Standard Response Envelope
 
 ```json
 {
   "success": true,
-  "message": "Service is healthy",
+  "message": "OK",
   "data": {},
   "errors": null,
-  "timestamp": "2026-12-24T05:30:00Z",
+  "timestamp": "2026-12-24T07:30:00Z",
   "correlationId": "uuid"
 }
 ```
 
-## Implemented in Foundation Phase
+## Implemented Endpoints
 
-| Method | Endpoint | Auth | Status | Description |
-| --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | Public | **Implemented** | Returns API liveness, version, active profiles, and honest DB/JWT readiness (`NOT_CONFIGURED`, `CONNECTED`, or `UNAVAILABLE`). |
+### Public
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/v1/health` | Liveness, version, active profiles, and honest DB/JWT readiness. |
 
-OpenAPI / Swagger UI (available in non-prod profiles): `/swagger-ui.html` and `/v3/api-docs`.
+### Super Admin (`ROLE_SUPER_ADMIN` required)
+Returns `401` if unauthenticated, `403` if wrong role, and `503 DATABASE_NOT_CONFIGURED` when running without Supabase PostgreSQL.
 
-## Planned Endpoints (NOT Yet Implemented)
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/v1/admin/dashboard` | Real aggregated KPI metrics. |
+| `GET` | `/api/v1/admin/customers` | Paginated customers (`search`, `status`, `page`, `size`). |
+| `GET` | `/api/v1/admin/customers/{id}` | Customer profile + recent bookings. |
+| `PATCH` | `/api/v1/admin/customers/{id}/status` | Audited status update (`ACTIVE`/`SUSPENDED`/`DEACTIVATED`). |
+| `GET` | `/api/v1/admin/drivers` | Paginated drivers (`search`, `kycStatus`, `availability`, `page`, `size`). |
+| `GET` | `/api/v1/admin/drivers/{id}` | Driver profile, documents, and recent trips. |
+| `GET` | `/api/v1/admin/vehicles` | Paginated vehicles (`search`, `category`, `page`, `size`). |
+| `GET` | `/api/v1/admin/bookings` | Paginated bookings (`search`, `status`, `page`, `size`). |
+| `GET` | `/api/v1/admin/bookings/{id}` | Booking detail, stops, fare breakdown, and status history. |
+| `GET` | `/api/v1/admin/kyc` | Paginated KYC document queue (`status`, `page`, `size`). |
+| `POST` | `/api/v1/admin/kyc/{id}/approve` | Approve KYC document and write audit log. |
+| `POST` | `/api/v1/admin/kyc/{id}/reject` | Reject KYC document (mandatory reason, min 5 chars) + audit log. |
+| `GET` | `/api/v1/admin/service-zones` | List configured service zones. |
+| `GET` | `/api/v1/admin/vehicle-categories` | List vehicle categories. |
+| `GET` | `/api/v1/admin/support` | Paginated support tickets. |
+| `GET` | `/api/v1/admin/disputes` | Paginated disputes. |
+| `GET` | `/api/v1/admin/notifications` | Scoped admin notifications (`unreadOnly`, `page`, `size`). |
+| `PATCH` | `/api/v1/admin/notifications/{id}/read` | Mark notification read. |
+| `GET` | `/api/v1/admin/audit-logs` | Paginated immutable admin audit logs. |
+| `GET` | `/api/v1/admin/settings` | Read-only `system_settings`. |
 
-> Do not call these endpoints expecting live data until their corresponding module phase is delivered.
-
-### Authentication
-- `POST /api/v1/auth/register` — Register profile linked to Supabase Auth user
-- `POST /api/v1/auth/login` — Exchange/verify session token contract
-- `POST /api/v1/auth/logout` — Revoke/audit sign-out
-
-### Customer (`CUSTOMER` or `SUPER_ADMIN`)
-- `GET /api/v1/customers/me` — Get authenticated customer profile
-- `PUT /api/v1/customers/me` — Update customer profile / GST details
-
-### Driver (`DRIVER` or `SUPER_ADMIN`)
-- `GET /api/v1/drivers/me` — Get authenticated driver profile & KYC state
-- `PUT /api/v1/drivers/availability` — Toggle `OFFLINE` / `ONLINE` availability
-
-### Vehicles
-- `GET /api/v1/vehicles` — List eligible vehicle categories or driver vehicles
-- `POST /api/v1/vehicles` — Register a vehicle (owner or admin)
-
-### Bookings
-- `POST /api/v1/bookings/estimate` — Calculate fare estimate using `fare_rules` + validated distance
-- `POST /api/v1/bookings` — Create booking with `idempotency_key`
-- `GET /api/v1/bookings` — List bookings scoped to authenticated user/role
-- `GET /api/v1/bookings/{id}` — Retrieve booking details (ownership enforced)
-
-### Admin (`SUPER_ADMIN` only)
-- `GET /api/v1/admin/dashboard` — Operational summary metrics
-- `GET /api/v1/admin/bookings` — Filterable bookings oversight list
-- `GET /api/v1/admin/drivers` — Driver KYC queue and active fleet list
+## Planned Endpoints (Other Team Members)
+- **Member 4 (Identity/Customer/Driver/Fleet)**: `/auth/*`, `/customers/me`, `/drivers/me`, `/drivers/availability`, `/vehicles`.
+- **Member 5 (Booking/Pricing/Dispatch/Tracking)**: `/bookings/estimate`, `/bookings`, `/bookings/{id}`, dispatch & tracking APIs.
+- **Member 6 (Payments/Integrations)**: `/payments/orders`, `/payments/verify`, `/payments/webhooks/razorpay`.

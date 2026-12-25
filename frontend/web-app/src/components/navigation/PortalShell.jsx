@@ -1,7 +1,19 @@
 import { NavLink, Link } from 'react-router-dom';
 import { BrandMark } from '@/components/common/BrandMark';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import {
+  IS_DEV_DIRECT_PORTAL_MODE,
+  LOCAL_ADMIN_DASHBOARD_PREVIEW,
+  ROUTES,
+} from '@/constants/appConstants';
 import { cn } from '@/utils/formatters';
+import { useAuth } from '@/hooks/useAuth';
+
+const PORTAL_SWITCH_TARGETS = [
+  { role: 'CUSTOMER', label: 'Customer', to: ROUTES.CUSTOMER },
+  { role: 'DRIVER', label: 'Driver', to: ROUTES.DRIVER },
+  { role: 'SUPER_ADMIN', label: 'Super Admin', to: ROUTES.SUPER_ADMIN_DASHBOARD },
+];
 
 export function PortalShell({
   portalName,
@@ -11,7 +23,23 @@ export function PortalShell({
   accentBadge = 'Foundation Shell',
   children,
 }) {
+  const { isAuthenticated, role } = useAuth();
   const isDark = tone === 'dark';
+  const isLocalAdminDashboardPreview =
+    LOCAL_ADMIN_DASHBOARD_PREVIEW &&
+    roleLabel === 'SUPER_ADMIN' &&
+    !(isAuthenticated && role === 'SUPER_ADMIN') &&
+    typeof window !== 'undefined' &&
+    window.location.pathname === ROUTES.SUPER_ADMIN_DASHBOARD;
+  const otherPortals = PORTAL_SWITCH_TARGETS.filter((target) => target.role !== roleLabel);
+  const resolvedBadge =
+    isLocalAdminDashboardPreview
+      ? 'LOCAL DASHBOARD PREVIEW'
+      : IS_DEV_DIRECT_PORTAL_MODE && (accentBadge === 'RBAC Enforced' || accentBadge === 'LOCAL DEMO MODE')
+      ? 'LOCAL DEMO MODE'
+      : IS_DEV_DIRECT_PORTAL_MODE && accentBadge === 'Foundation Shell'
+        ? 'LOCAL DEMO MODE'
+        : accentBadge;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
@@ -59,12 +87,12 @@ export function PortalShell({
 
         <div
           className={cn(
-            'hidden space-y-2 border-t px-5 py-4 text-xs lg:block',
+            'hidden space-y-2.5 border-t px-5 py-4 text-xs lg:block',
             isDark ? 'border-brand-800/60 text-slate-400' : 'border-slate-200 text-slate-500'
           )}
         >
           <Link
-            to="/"
+            to={ROUTES.HOME}
             className={cn(
               'block font-medium hover:underline',
               isDark ? 'text-slate-200' : 'text-brand-900'
@@ -72,6 +100,22 @@ export function PortalShell({
           >
             ← Switch portal
           </Link>
+          <div className="flex flex-wrap gap-1.5">
+            {otherPortals.map((target) => (
+              <Link
+                key={target.role}
+                to={target.to}
+                className={cn(
+                  'rounded-md border px-2 py-1 text-[11px] font-medium transition',
+                  isDark
+                    ? 'border-brand-800 text-slate-300 hover:border-brand-600 hover:text-white'
+                    : 'border-slate-200 text-slate-600 hover:border-brand-600 hover:text-brand-900'
+                )}
+              >
+                {target.label}
+              </Link>
+            ))}
+          </div>
           <p className="text-[11px] opacity-80">PARCEL MITHRA · Bengaluru, India</p>
         </div>
       </aside>
@@ -81,10 +125,24 @@ export function PortalShell({
           <div>
             <h1 className="font-display text-lg font-bold text-brand-900">{portalName}</h1>
             <p className="text-xs text-slate-500">
-              Auth enforcement activates once Supabase Auth variables are configured.
+              {isLocalAdminDashboardPreview
+                ? 'Local dashboard preview · Live data and privileged operations require an authenticated SUPER_ADMIN session.'
+                : IS_DEV_DIRECT_PORTAL_MODE
+                ? 'Local development direct navigation · Protected backend APIs remain secured.'
+                : 'Role-based portal workspace · Protected backend APIs validate JWT.'}
             </p>
           </div>
-          <StatusBadge tone="warning">{accentBadge}</StatusBadge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={ROUTES.HOME}
+              className="text-xs font-medium text-brand-900 hover:underline lg:hidden"
+            >
+              ← Switch portal
+            </Link>
+            <StatusBadge tone={IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview ? 'info' : 'warning'}>
+              {resolvedBadge}
+            </StatusBadge>
+          </div>
         </header>
 
         <main className="flex-1 p-6">{children}</main>

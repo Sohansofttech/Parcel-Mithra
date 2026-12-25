@@ -16,7 +16,7 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Parcel Mithra Logistics API")
                         .version("v1")
-                        .description("Smart Logistics & Delivery Platform REST API (Bengaluru, Karnataka, India). Move Smarter. Deliver Better."))
+                        .description("Two-Wheeler Smart Logistics & Delivery Platform REST API (Motorcycles, Scooters & Electric Two-Wheelers — Bengaluru, Karnataka, India). Move Smarter. Deliver Better."))
                 .components(new Components()
                         .addSecuritySchemes("bearer-jwt", new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)

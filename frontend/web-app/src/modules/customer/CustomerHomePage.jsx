@@ -1,4 +1,4 @@
-import { PackagePlus, MapPin, Truck } from 'lucide-react';
+import { Bike, MapPin, PackagePlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { Button } from '@/components/common/Button';
@@ -23,9 +23,9 @@ export function CustomerHomePage() {
       </div>
 
       <EmptyState
-        icon={Truck}
-        title="PARCEL MITHRA customer workspace ready"
-        description="Once fare estimation, Google Maps geocoding, and Supabase Auth are connected, you will book and track Bengaluru goods deliveries here."
+        icon={Bike}
+        title="PARCEL MITHRA two-wheeler workspace ready"
+        description="Once fare estimation and Google Maps geocoding are connected, you will book motorcycles, scooters, and electric two-wheelers (up to 50 kg) across Bengaluru here."
         action={
           <div className="flex flex-wrap justify-center gap-3">
             <Link to="/customer/book">

@@ -2,7 +2,7 @@
 
 > *Move Smarter. Deliver Better.*
 
-**Parcel Mithra** is a smart logistics and transportation platform connecting customers, verified drivers, and fleet operators across **Bengaluru, Karnataka, India**. It provides three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
+**Parcel Mithra** is a smart **two-wheeler-only** logistics and delivery platform (`MOTORCYCLE`, `SCOOTER`, and `ELECTRIC_TWO_WHEELER`, max payload `50 kg`) connecting customers, verified riders, and fleet operators across **Bengaluru, Karnataka, India**. It provides three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
 
 Repository: <https://github.com/Sohansofttech/Parcel-Mithra>
 
