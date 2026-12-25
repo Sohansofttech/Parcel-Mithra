@@ -4,17 +4,20 @@ import {
   ArrowRight,
   CheckCircle2,
   MapPinned,
+  Menu,
+  PackagePlus,
   RefreshCw,
   ShieldCheck,
   Truck,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { fetchHealthStatus } from '@/services/api/healthService';
-import { formatErrorMessage } from '@/utils/formatters';
+import { formatErrorMessage, cn } from '@/utils/formatters';
 import { ROUTES } from '@/constants/appConstants';
 
 const PORTALS = [
@@ -52,6 +55,7 @@ const HIGHLIGHTS = [
 
 export function LandingPage() {
   const [health, setHealth] = useState({ state: 'loading', data: null, error: null });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const checkHealth = async () => {
     setHealth({ state: 'loading', data: null, error: null });
@@ -74,7 +78,23 @@ export function LandingPage() {
           <Link to={ROUTES.HOME} className="inline-flex min-w-0 shrink">
             <BrandMark />
           </Link>
+
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              className="md:hidden inline-flex items-center justify-center rounded-lg p-2 text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-menu"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              )}
+              <span className="sr-only">Toggle navigation menu</span>
+            </button>
+
             <Link to={ROUTES.LOGIN}>
               <Button variant="ghost" size="sm">
                 Sign in
@@ -82,6 +102,34 @@ export function LandingPage() {
             </Link>
             <Link to={ROUTES.REGISTER}>
               <Button size="sm">Get started</Button>
+            </Link>
+          </div>
+
+          {/* Mobile navigation dropdown */}
+          <div
+            id="mobile-menu"
+            className={cn(
+              'md:hidden flex flex-col items-start gap-3 border-t border-slate-200 bg-white px-4 pb-4 pt-2 shadow-sm',
+              mobileMenuOpen ? 'block' : 'hidden'
+            )}
+          >
+            <Link
+              to={ROUTES.LOGIN}
+              className="block px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              Sign in
+            </Link>
+            <Link
+              to={ROUTES.REGISTER}
+              className="block px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              Get started
+            </Link>
+            <Link
+              to={ROUTES.CUSTOMER}
+              className="block px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 rounded-lg focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              Explore Customer Portal
             </Link>
           </div>
         </div>
@@ -217,6 +265,278 @@ export function LandingPage() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* How It Works Section */}
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16 bg-white">
+          <div className="mb-10 text-center">
+            <h2 className="font-display text-2xl font-bold text-[#0B1F4B] sm:text-3xl">
+              How PARCEL MITHRA works
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Book a goods delivery in Bengaluru in a few simple steps.
+            </p>
+          </div>
+          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                title: 'Enter pickup and drop',
+                description:
+                  'Provide your pickup and drop locations in Bengaluru to get started with your shipment.',
+                icon: MapPinned,
+              },
+              {
+                title: 'Choose a vehicle',
+                description:
+                  'Select a service category that matches your shipment size and needs.',
+                icon: Truck,
+              },
+              {
+                title: 'Get a fare estimate',
+                description:
+                  'Review the estimated fare before confirming your booking.',
+                icon: RefreshCw,
+              },
+              {
+                title: 'Book and track',
+                description:
+                  'Confirm your booking and track its progress from your customer dashboard.',
+                icon: PackagePlus,
+              },
+            ].map((step, index) => (
+              <div
+                key={step.title}
+                className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col gap-3"
+              >
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                  <step.icon className="h-5 w-5" />
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600">
+                  {String(index + 1)}.
+                </span>
+                <h3 className="font-display text-base font-bold text-[#0B1F4B]">
+                  {step.title}
+                </h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  {step.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Service Categories Section */}
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="mb-10 text-center">
+            <h2 className="font-display text-2xl font-bold text-[#0B1F4B] sm:text-3xl">
+              Service categories
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Two-wheeler delivery is currently available. Additional categories are coming soon.
+            </p>
+          </div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              {
+                title: 'Two-wheeler',
+                description:
+                  'Quick courier and document deliveries across the city.',
+                icon: Truck,
+                status: 'Available',
+              },
+              {
+                title: 'Mini-truck',
+                description:
+                  'Small goods and parcels for local Bengaluru deliveries.',
+                icon: Truck,
+                status: 'Coming soon',
+              },
+              {
+                title: 'Pickup',
+                description:
+                  'Larger shipments requiring a pickup vehicle.',
+                icon: Truck,
+                status: 'Coming soon',
+              },
+            ].map((category) => (
+              <Link
+                key={category.title}
+                to={ROUTES.CUSTOMER}
+                className="group flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-[#1E6BFF] hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+              >
+                <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+                  <category.icon className="h-5 w-5" />
+                </div>
+                <h3 className="font-display text-lg font-bold text-[#0B1F4B]">
+                  {category.title}
+                </h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  {category.description}
+                </p>
+                <StatusBadge tone="neutral">{category.status}</StatusBadge>
+              </Link>
+            ))}
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 flex flex-col items-center gap-3 text-center">
+              <span className="text-sm text-slate-500">
+                Additional categories coming soon
+              </span>
+            </div>
+          </div>
+          <p className="mt-8 text-xs text-slate-500 text-center">
+            Vehicle availability is subject to driver supply in your area. Actual categories shown at
+            booking time may vary.
+          </p>
+        </section>
+
+        {/* Customer Benefits Section */}
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16 bg-slate-50">
+          <div className="mb-10 text-center">
+            <h2 className="font-display text-2xl font-bold text-[#0B1F4B] sm:text-3xl">
+              Why ship with PARCEL MITHRA
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Built for Bengaluru customers who want simple, transparent goods delivery.
+            </p>
+          </div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              {
+                title: 'Bengaluru-focused service',
+                description:
+                  'Shipments serving Bengaluru, Karnataka, with local pickup and drop locations.',
+              },
+              {
+                title: 'Fare estimate before booking',
+                description:
+                  'Review the estimated cost for your shipment before you confirm.',
+              },
+              {
+                title: 'Simple booking flow',
+                description:
+                  'Select locations, choose a vehicle category, and confirm in a few steps.',
+              },
+              {
+                title: 'Role-based customer portal',
+                description:
+                  'Track your bookings and manage deliveries from your customer dashboard.',
+              },
+            ].map((benefit) => (
+              <div
+                key={benefit.title}
+                className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+              >
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFF5FF] text-[#1E6BFF] mb-3">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <h3 className="font-display text-base font-bold text-[#0B1F4B] mb-1">
+                  {benefit.title}
+                </h3>
+                <p className="text-sm leading-relaxed text-slate-600">
+                  {benefit.description}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-8 text-xs text-slate-500 text-center">
+            Features described reflect the platform design. Availability of specific features depends
+            on the delivery phase and your region.
+          </p>
+        </section>
+
+        {/* FAQ Section */}
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16 bg-white">
+          <div className="mb-10 text-center">
+            <h2 className="font-display text-2xl font-bold text-[#0B1F4B] sm:text-3xl">
+              Frequently asked questions
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Common questions about shipping with PARCEL MITHRA.
+            </p>
+          </div>
+          <div className="space-y-3">
+            {[
+              {
+                q: 'Which areas does PARCEL MITHRA serve?',
+                a:
+                  'PARCEL MITHRA is focused on Bengaluru, Karnataka. Service availability within the city depends on driver supply.',
+              },
+              {
+                q: 'What vehicle categories can I book?',
+                  a:
+                    'Two-wheeler delivery is currently available. Mini-truck and pickup categories are coming soon. Actual availability at booking time depends on driver supply in your area.',
+              },
+              {
+                q: 'How do I get a fare estimate?',
+                a:
+                  'Enter your pickup and drop locations and select a vehicle category to review the estimated fare before confirming your booking.',
+              },
+              {
+                q: 'How do I track my shipment?',
+                a:
+                  'Once a booking is confirmed, you can view its status from your customer dashboard.',
+              },
+              {
+                q: 'How do I create an account?',
+                a:
+                  'Select Get started or Sign in on the landing page to register or log in to your customer account.',
+              },
+              {
+                q: 'How do I contact support?',
+                a:
+                  'Support is available through your customer portal after signing in. Contact details are provided within the portal.',
+              },
+            ].map((item, index) => (
+              <details
+                key={item.q}
+                className="border border-slate-200 rounded-xl overflow-hidden transition"
+              >
+                <summary
+                  className="flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 cursor-pointer list-none focus-visible:ring-2 focus-visible:ring-brand-500 outline-none"
+                >
+                  {item.q}
+                  <span className="shrink-0 text-slate-400">
+                    {'▾'}
+                  </span>
+                </summary>
+                <p className="px-4 pb-4 text-sm text-slate-600 leading-relaxed">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* Contact & Support Section */}
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="rounded-xl border border-slate-200 bg-[#0B1F4B] bg-gradient-to-br from-[#071330] via-[#0B1F4B] to-[#12317A] text-white p-8 sm:p-12 text-center sm:text-left">
+            <div className="max-w-md sm:max-w-none mx-auto sm:mx-0">
+              <h2 className="font-display text-2xl font-bold sm:text-3xl">
+                Ready to ship with PARCEL MITHRA?
+              </h2>
+              <p className="mt-3 text-sm text-blue-100 sm:text-base">
+                Create your customer account and start booking Bengaluru goods deliveries.
+              </p>
+              <div className="mt-6 flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-3">
+                <Link to={ROUTES.REGISTER}>
+                  <Button size="lg">Create account</Button>
+                </Link>
+                <Link to={ROUTES.LOGIN}>
+                  <Button variant="outline" size="lg" className="border-white/40 bg-white/15 text-white hover:bg-white/25">
+                    Sign in
+                  </Button>
+                </Link>
+                <Link to={ROUTES.CUSTOMER}>
+                  <Button variant="outline" size="lg" className="border-white/40 bg-white/15 text-white hover:bg-white/25">
+                    Explore customer portal
+                  </Button>
+                </Link>
+              </div>
+              <p className="mt-6 text-xs text-blue-200/70">
+                Support is available through your customer portal after signing in. PARCEL MITHRA
+                serves Bengaluru, Karnataka.
+              </p>
             </div>
           </div>
         </section>

@@ -47,9 +47,21 @@ logistics-platform/
 cd backend/logistics-api
 cp .env.example .env
 # Populate environment variables if connecting to Supabase PostgreSQL.
-# By default, the dev profile starts with DataSource auto-configuration disabled
-# until DB_ENABLED=true and SUPABASE_DB_* variables are provided.
+# Spring Boot does not load .env automatically; export variables first.
 mvn spring-boot:run
+```
+
+By default the `dev` profile starts cleanly without Supabase credentials so you can verify API wiring immediately. Database connectivity is controlled by the Spring Boot profile, not by a `DB_ENABLED` flag:
+
+| Profile | Behavior | Required Variables |
+|---|---|---|
+| `dev` (default) | Starts without database; DataSource auto-configuration excluded | None |
+| `dev-db` | Connects to Supabase PostgreSQL; JPA/Hibernate enabled | `SUPABASE_DB_URL`, `SUPABASE_DB_USERNAME`, `SUPABASE_DB_PASSWORD` |
+
+To start with Supabase PostgreSQL:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=dev-db
 ```
 
 Verify the health check endpoint:
