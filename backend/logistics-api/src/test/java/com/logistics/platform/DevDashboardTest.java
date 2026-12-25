@@ -176,7 +176,10 @@ class DevDashboardTest {
             EXCLUDE_DB_AUTOCONFIG,
             "SUPABASE_DB_URL=jdbc:postgresql://localhost:5432/unused",
             "SUPABASE_DB_USERNAME=test",
-            "SUPABASE_DB_PASSWORD=test"
+            "SUPABASE_DB_PASSWORD=test",
+            "APP_CORS_ALLOWED_ORIGINS=https://parcel-mithra.vercel.app",
+            "SUPABASE_JWT_ISSUER_URI=https://test-project.supabase.co/auth/v1",
+            "SUPABASE_JWKS_URI=https://test-project.supabase.co/auth/v1/.well-known/jwks.json"
     })
     class WhenProdProfileActive {
 
@@ -205,7 +208,10 @@ class DevDashboardTest {
             EXCLUDE_DB_AUTOCONFIG,
             "SUPABASE_DB_URL=jdbc:postgresql://localhost:5432/unused",
             "SUPABASE_DB_USERNAME=test",
-            "SUPABASE_DB_PASSWORD=test"
+            "SUPABASE_DB_PASSWORD=test",
+            "APP_CORS_ALLOWED_ORIGINS=https://parcel-mithra.vercel.app",
+            "SUPABASE_JWT_ISSUER_URI=https://test-project.supabase.co/auth/v1",
+            "SUPABASE_JWKS_URI=https://test-project.supabase.co/auth/v1/.well-known/jwks.json"
     })
     class WhenBothDevDbAndProdProfilesActive {
 
