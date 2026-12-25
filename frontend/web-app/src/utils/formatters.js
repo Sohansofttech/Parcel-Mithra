@@ -3,6 +3,9 @@ import { IS_DEV_DIRECT_PORTAL_MODE } from '@/constants/appConstants';
 export function formatErrorMessage(error) {
   if (!error) return 'An unexpected error occurred.';
   if (typeof error === 'string') return error;
+  if (error.code === 'API_BASE_URL_INVALID') {
+    return error.message;
+  }
   if (error.response?.status === 401 && IS_DEV_DIRECT_PORTAL_MODE) {
     return 'Protected backend data is unavailable in unauthenticated local development mode.';
   }

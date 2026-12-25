@@ -27,6 +27,16 @@ springdoc:
   swagger-ui:
     enabled: false
 
+app:
+  cors:
+    # Production must explicitly allow its deployed frontend origins.
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
+  supabase:
+    jwt:
+      # Require both values in production so issuer validation cannot silently be skipped.
+      issuer: ${SUPABASE_JWT_ISSUER_URI}
+      jwks-uri: ${SUPABASE_JWKS_URI}
+
 logging:
   level:
     root: WARN
