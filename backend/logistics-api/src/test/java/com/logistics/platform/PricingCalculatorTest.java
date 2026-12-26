@@ -38,12 +38,16 @@ class PricingCalculatorTest {
         // baseFare=35.00, distanceFare=0.00 -> raw=35.00, minimumFare floor=40.00, tax=40.00*18%=7.20, total=47.20
         assertEquals(new BigDecimal("35.00"), result.baseFareInr());
         assertEquals(new BigDecimal("0.00"), result.distanceFareInr());
+        assertEquals(new BigDecimal("0.00"), result.waitingChargeInr());
         assertEquals(new BigDecimal("1.00"), result.surgeMultiplier());
         assertEquals(new BigDecimal("0.00"), result.surgeChargeInr());
+        assertEquals(new BigDecimal("5.00"), result.minimumFareAdjustmentInr());
+        assertEquals(new BigDecimal("0.00"), result.discountInr());
         assertEquals(new BigDecimal("40.00"), result.subtotalInr());
         assertEquals(new BigDecimal("7.20"), result.taxInr());
         assertEquals(new BigDecimal("47.20"), result.totalInr());
         assertEquals("INR", result.currency());
+        assertReconciles(result);
     }
 
     @Test
@@ -60,10 +64,14 @@ class PricingCalculatorTest {
         // total = 90.42
         assertEquals(new BigDecimal("35.00"), result.baseFareInr());
         assertEquals(new BigDecimal("41.63"), result.distanceFareInr());
+        assertEquals(new BigDecimal("0.00"), result.waitingChargeInr());
         assertEquals(new BigDecimal("1.00"), result.surgeMultiplier());
+        assertEquals(new BigDecimal("0.00"), result.minimumFareAdjustmentInr());
+        assertEquals(new BigDecimal("0.00"), result.discountInr());
         assertEquals(new BigDecimal("76.63"), result.subtotalInr());
         assertEquals(new BigDecimal("13.79"), result.taxInr());
         assertEquals(new BigDecimal("90.42"), result.totalInr());
+        assertReconciles(result);
     }
 
     @Test
@@ -79,9 +87,22 @@ class PricingCalculatorTest {
         // subtotal = 90.00, tax = 16.20, total = 106.20
         assertEquals(new BigDecimal("1.50"), result.surgeMultiplier());
         assertEquals(new BigDecimal("30.00"), result.surgeChargeInr());
+        assertEquals(new BigDecimal("0.00"), result.minimumFareAdjustmentInr());
         assertEquals(new BigDecimal("90.00"), result.subtotalInr());
         assertEquals(new BigDecimal("16.20"), result.taxInr());
         assertEquals(new BigDecimal("106.20"), result.totalInr());
+        assertReconciles(result);
+    }
+
+    private static void assertReconciles(FareBreakdownResult r) {
+        BigDecimal sum = r.baseFareInr()
+                .add(r.distanceFareInr())
+                .add(r.waitingChargeInr())
+                .add(r.surgeChargeInr())
+                .add(r.minimumFareAdjustmentInr())
+                .subtract(r.discountInr())
+                .add(r.taxInr());
+        assertEquals(r.totalInr(), sum);
     }
 
     @Test

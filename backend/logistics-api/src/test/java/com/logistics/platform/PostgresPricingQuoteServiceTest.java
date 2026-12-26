@@ -215,7 +215,17 @@ class PostgresPricingQuoteServiceTest {
         when(routeDistanceService.calculateRoute(12.9716, 77.5946, 12.9352, 77.6245))
                 .thenReturn(new RouteMetrics(new BigDecimal("3.00"), 14));
 
-        stubInsertQuote(ruleId, new BigDecimal("3.00"), 14, new BigDecimal("50.40"));
+        stubInsertQuote(
+                ruleId,
+                new BigDecimal("3.00"),
+                14,
+                new BigDecimal("30.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("0.00"),
+                new BigDecimal("5.00"),
+                new BigDecimal("5.40"),
+                new BigDecimal("50.40")
+        );
 
         PriceQuoteResponse response = service.createQuote(validRequest(), userId);
 
@@ -247,7 +257,17 @@ class PostgresPricingQuoteServiceTest {
         when(routeDistanceService.calculateRoute(12.9716, 77.5946, 12.9352, 77.6245))
                 .thenReturn(new RouteMetrics(new BigDecimal("3.00"), 14));
 
-        stubInsertQuote(globalRuleId, new BigDecimal("3.00"), 14, new BigDecimal("53.10"));
+        stubInsertQuote(
+                globalRuleId,
+                new BigDecimal("3.00"),
+                14,
+                new BigDecimal("30.00"),
+                new BigDecimal("10.00"),
+                new BigDecimal("0.00"),
+                new BigDecimal("5.00"),
+                new BigDecimal("8.10"),
+                new BigDecimal("53.10")
+        );
 
         PriceQuoteResponse response = service.createQuote(validRequest(), userId);
 
@@ -305,17 +325,40 @@ class PostgresPricingQuoteServiceTest {
         });
     }
 
-    private void stubInsertQuote(UUID expectedRuleId, BigDecimal distanceKm, int durationMin, BigDecimal totalInr) {
+    private void stubInsertQuote(
+            UUID expectedRuleId,
+            BigDecimal distanceKm,
+            int durationMin,
+            BigDecimal baseFareInr,
+            BigDecimal distanceFareInr,
+            BigDecimal surgeChargeInr,
+            BigDecimal minFareAdjustmentInr,
+            BigDecimal taxInr,
+            BigDecimal totalInr
+    ) {
         when(jdbc.queryForObject(
                 contains("NOW() + INTERVAL '15 minutes'"),
                 anyRowMapper(),
                 eq(customerProfileId),
                 eq(expectedRuleId),
                 eq(categoryId),
+                eq(pickupZoneId),
+                eq(12.9716),
+                eq(77.5946),
+                eq(12.9352),
+                eq(77.6245),
                 eq(distanceKm),
                 eq(durationMin),
+                eq(baseFareInr),
+                eq(distanceFareInr),
+                eq(new BigDecimal("0.00")),
+                eq(surgeChargeInr),
+                eq(minFareAdjustmentInr),
+                eq(new BigDecimal("0.00")),
+                eq(taxInr),
                 eq(totalInr),
-                eq(new BigDecimal("1.00"))
+                eq(new BigDecimal("1.00")),
+                eq("INR")
         )).thenAnswer(inv -> {
             RowMapper<?> mapper = inv.getArgument(1);
             ResultSet rs = mock(ResultSet.class);
