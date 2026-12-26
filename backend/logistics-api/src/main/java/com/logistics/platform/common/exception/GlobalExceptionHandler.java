@@ -7,6 +7,8 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -90,6 +92,28 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(
                         "Endpoint not found",
                         List.of(ErrorDetail.of("NOT_FOUND", "The requested endpoint does not exist.")),
+                        correlationId()
+                ));
+    }
+
+    @ExceptionHandler(DataAccessResourceFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataAccessResourceFailure(DataAccessResourceFailureException ex) {
+        log.error("Database connection failure [correlationId={}]: {}", correlationId(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(
+                        "Unable to connect to Supabase PostgreSQL. Verify database configuration and network access.",
+                        List.of(ErrorDetail.of("DATABASE_UNAVAILABLE", "Database connection could not be established.")),
+                        correlationId()
+                ));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataAccess(DataAccessException ex) {
+        log.error("Database query failure [correlationId={}]: {}", correlationId(), ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(
+                        "Database query failed. Verify that the canonical 35-table schema migrations have been applied.",
+                        List.of(ErrorDetail.of("DATABASE_QUERY_ERROR", "Unable to query requested database records.")),
                         correlationId()
                 ));
     }

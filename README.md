@@ -2,7 +2,7 @@
 
 > *Move Smarter. Deliver Better.*
 
-**Parcel Mithra** is a smart logistics and transportation platform connecting customers, verified drivers, and fleet operators across **Bengaluru, Karnataka, India**. It provides three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
+**Parcel Mithra** is a smart **two-wheeler-only** logistics and delivery platform (`MOTORCYCLE`, `SCOOTER`, and `ELECTRIC_TWO_WHEELER`, max payload `50 kg`) connecting customers, verified riders, and fleet operators across **Bengaluru, Karnataka, India**. It provides three independent role-based portals — **Customer**, **Driver**, and **Super Admin** — backed by a modular **Java 21 + Spring Boot** REST API and **Supabase** (PostgreSQL, Auth, Storage, Realtime).
 
 Repository: <https://github.com/Sohansofttech/Parcel-Mithra>
 
@@ -47,9 +47,21 @@ logistics-platform/
 cd backend/logistics-api
 cp .env.example .env
 # Populate environment variables if connecting to Supabase PostgreSQL.
-# By default, the dev profile starts with DataSource auto-configuration disabled
-# until DB_ENABLED=true and SUPABASE_DB_* variables are provided.
+# Spring Boot does not load .env automatically; export variables first.
 mvn spring-boot:run
+```
+
+By default the `dev` profile starts cleanly without Supabase credentials so you can verify API wiring immediately. Database connectivity is controlled by the Spring Boot profile, not by a `DB_ENABLED` flag:
+
+| Profile | Behavior | Required Variables |
+|---|---|---|
+| `dev` (default) | Starts without database; DataSource auto-configuration excluded | None |
+| `dev-db` | Connects to Supabase PostgreSQL; JPA/Hibernate enabled | `SUPABASE_DB_URL`, `SUPABASE_DB_USERNAME`, `SUPABASE_DB_PASSWORD` |
+
+To start with Supabase PostgreSQL:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=dev-db
 ```
 
 Verify the health check endpoint:

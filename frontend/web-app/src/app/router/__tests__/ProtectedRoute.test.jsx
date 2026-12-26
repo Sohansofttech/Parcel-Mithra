@@ -9,6 +9,15 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: vi.fn(),
 }));
 
+vi.mock('@/constants/appConstants', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    IS_DEV_DIRECT_PORTAL_MODE: false,
+    LOCAL_ADMIN_DASHBOARD_PREVIEW: false,
+  };
+});
+
 function renderProtectedDriverRoute(authState) {
   useAuth.mockReturnValue(authState);
 

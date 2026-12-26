@@ -1,4 +1,4 @@
-# Production profile — requires explicit Supabase PostgreSQL and JWT environment variables.
+# Production profile — requires explicit Supabase PostgreSQL 17 and JWT environment variables.
 spring:
   datasource:
     url: ${SUPABASE_DB_URL}
@@ -6,10 +6,16 @@ spring:
     password: ${SUPABASE_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
+      pool-name: parcel-mithra-prod-pool
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 20000
       idle-timeout: 300000
+      max-lifetime: 1200000
+      data-source-properties:
+        sslmode: require
+        connectTimeout: 10
+        socketTimeout: 30
   jpa:
     hibernate:
       ddl-auto: validate
@@ -20,6 +26,16 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+app:
+  cors:
+    # Production must explicitly allow its deployed frontend origins.
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
+  supabase:
+    jwt:
+      # Require both values in production so issuer validation cannot silently be skipped.
+      issuer: ${SUPABASE_JWT_ISSUER_URI}
+      jwks-uri: ${SUPABASE_JWKS_URI}
 
 logging:
   level:

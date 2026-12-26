@@ -1,4 +1,4 @@
-# Local development profile WITH Supabase PostgreSQL enabled.
+# Local development profile WITH Supabase PostgreSQL 17 enabled.
 # Activate with: --spring.profiles.active=dev-db (requires SUPABASE_DB_* env vars)
 spring:
   datasource:
@@ -7,13 +7,34 @@ spring:
     password: ${SUPABASE_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
+      pool-name: parcel-mithra-dev-pool
       maximum-pool-size: 5
       minimum-idle: 1
       connection-timeout: 15000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      data-source-properties:
+        sslmode: require
+        connectTimeout: 10
+        socketTimeout: 30
   jpa:
     hibernate:
       ddl-auto: validate
     show-sql: false
+
+# Local Supabase JWT verification defaults for this dev-only profile. Explicit
+# environment values take precedence; production profiles have no such defaults.
+app:
+  supabase:
+    jwt:
+      issuer: ${SUPABASE_JWT_ISSUER_URI:https://nhhfccgxdngwkgklyfhh.supabase.co/auth/v1}
+      jwks-uri: ${SUPABASE_JWKS_URI:https://nhhfccgxdngwkgklyfhh.supabase.co/auth/v1/.well-known/jwks.json}
+
+# Must be explicitly enabled for the loopback-only, read-only Super Admin preview.
+# The endpoint is absent unless this is true AND the dev-db profile is active.
+parcelmithra:
+  dev-preview:
+    enabled: ${LOCAL_SUPER_ADMIN_PREVIEW_ENABLED:false}
 
 logging:
   level:
