@@ -1,0 +1,24 @@
+package com.logistics.platform.booking.service;
+
+import com.logistics.platform.booking.dto.BookingResponse;
+import com.logistics.platform.booking.dto.CreateBookingRequest;
+import com.logistics.platform.common.response.PageResponse;
+
+import java.util.UUID;
+
+/**
+ * Customer booking creation, retrieval, and cancellation service.
+ */
+public interface BookingService {
+
+    BookingCreationResult createBooking(CreateBookingRequest request, UUID authenticatedUserId);
+
+    BookingResponse getCustomerBooking(UUID bookingId, UUID authenticatedUserId);
+
+    PageResponse<BookingResponse> listCustomerBookings(UUID authenticatedUserId, int page, int size);
+
+    BookingResponse cancelCustomerBooking(UUID bookingId, String reason, UUID authenticatedUserId);
+
+    record BookingCreationResult(int httpStatus, BookingResponse booking) {
+    }
+}

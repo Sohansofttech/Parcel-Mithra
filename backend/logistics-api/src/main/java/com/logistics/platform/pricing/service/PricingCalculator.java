@@ -44,14 +44,20 @@ public class PricingCalculator {
         BigDecimal surgeCharge = scaleCurrency(rawFare.multiply(effectiveSurge.subtract(BigDecimal.ONE)));
 
         BigDecimal subtotal = rawFare.add(surgeCharge).max(minimumFare);
+        BigDecimal minimumFareAdjustment = scaleCurrency(subtotal.subtract(rawFare.add(surgeCharge)).max(BigDecimal.ZERO));
+        BigDecimal waitingCharge = scaleCurrency(BigDecimal.ZERO);
+        BigDecimal discount = scaleCurrency(BigDecimal.ZERO);
         BigDecimal tax = scaleCurrency(subtotal.multiply(taxPct).divide(ONE_HUNDRED, 6, RoundingMode.HALF_UP));
         BigDecimal total = scaleCurrency(subtotal.add(tax));
 
         return new FareBreakdownResult(
                 baseFare,
                 distanceFare,
+                waitingCharge,
                 effectiveSurge,
                 surgeCharge,
+                minimumFareAdjustment,
+                discount,
                 subtotal,
                 tax,
                 total,
@@ -108,8 +114,11 @@ public class PricingCalculator {
     public record FareBreakdownResult(
             BigDecimal baseFareInr,
             BigDecimal distanceFareInr,
+            BigDecimal waitingChargeInr,
             BigDecimal surgeMultiplier,
             BigDecimal surgeChargeInr,
+            BigDecimal minimumFareAdjustmentInr,
+            BigDecimal discountInr,
             BigDecimal subtotalInr,
             BigDecimal taxInr,
             BigDecimal totalInr,

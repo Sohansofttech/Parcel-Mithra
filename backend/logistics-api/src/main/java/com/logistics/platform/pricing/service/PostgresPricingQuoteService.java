@@ -99,9 +99,12 @@ public class PostgresPricingQuoteService implements PricingQuoteService {
 
         PersistedQuoteTimestamps persisted = jdbc.queryForObject(
                 "INSERT INTO public.price_quotes (" +
-                "customer_id, pricing_rule_id, vehicle_category_id, distance_km, duration_min, " +
-                "estimated_total_inr, surge_multiplier, expires_at" +
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL '15 minutes') " +
+                "customer_id, pricing_rule_id, vehicle_category_id, service_zone_id, " +
+                "pickup_latitude, pickup_longitude, drop_latitude, drop_longitude, " +
+                "distance_km, duration_min, base_fare_inr, distance_fare_inr, waiting_charge_inr, " +
+                "surge_charge_inr, minimum_fare_adjustment_inr, discount_inr, tax_inr, " +
+                "estimated_total_inr, surge_multiplier, currency, expires_at" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL '15 minutes') " +
                 "RETURNING id, created_at, expires_at",
                 (rs, i) -> new PersistedQuoteTimestamps(
                         rs.getObject("id", UUID.class),
@@ -111,10 +114,23 @@ public class PostgresPricingQuoteService implements PricingQuoteService {
                 customerId,
                 rule.id(),
                 vehicleCategoryId,
+                pickupZone.id(),
+                request.pickupLatitude(),
+                request.pickupLongitude(),
+                request.dropLatitude(),
+                request.dropLongitude(),
                 routeMetrics.distanceKm(),
                 routeMetrics.durationMin(),
+                fare.baseFareInr(),
+                fare.distanceFareInr(),
+                fare.waitingChargeInr(),
+                fare.surgeChargeInr(),
+                fare.minimumFareAdjustmentInr(),
+                fare.discountInr(),
+                fare.taxInr(),
                 fare.totalInr(),
-                fare.surgeMultiplier()
+                fare.surgeMultiplier(),
+                fare.currency()
         );
 
         return new PriceQuoteResponse(
