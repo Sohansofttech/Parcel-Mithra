@@ -5,7 +5,6 @@ import {
   CreditCard,
   DollarSign,
   MapPin,
-  Navigation,
   PackagePlus,
   ShieldCheck,
   Truck,
@@ -23,6 +22,14 @@ import { LoginPage } from '@/modules/auth/LoginPage';
 import { RegisterPage } from '@/modules/auth/RegisterPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
+import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
+import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
+import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
+import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
+import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
+import { DriverActiveTripPage } from '@/modules/driver/DriverActiveTripPage';
+import { DriverEarningsPage } from '@/modules/driver/DriverEarningsPage';
+import { DriverNotificationsPage } from '@/modules/driver/DriverNotificationsPage';
 import { AdminHomePage } from '@/modules/admin/AdminHomePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
 import { ROLES, ROUTES } from '@/constants/appConstants';
@@ -112,57 +119,14 @@ export function AppRouter() {
           }
         >
           <Route index element={<DriverHomePage />} />
-          <Route
-            path="requests"
-            element={
-              <ModulePlaceholderPage
-                icon={ClipboardList}
-                title="Trip Requests"
-                description="Review and accept nearby Bengaluru goods delivery requests."
-              />
-            }
-          />
-          <Route
-            path="active"
-            element={
-              <ModulePlaceholderPage
-                icon={Navigation}
-                title="Active Trip"
-                description="Step-by-step pickup, loading, transit, and drop-off confirmation."
-              />
-            }
-          />
-          <Route
-            path="vehicle"
-            element={
-              <ModulePlaceholderPage
-                icon={Truck}
-                title="My Vehicle"
-                description="Manage registered vehicle details, RC/insurance documents, and capacity."
-                plannedEndpoint="GET /api/v1/vehicles"
-              />
-            }
-          />
-          <Route
-            path="earnings"
-            element={
-              <ModulePlaceholderPage
-                icon={Wallet}
-                title="Earnings & Payouts"
-                description="Immutable trip payout ledger synchronized with driver_earnings."
-              />
-            }
-          />
-          <Route
-            path="notifications"
-            element={
-              <ModulePlaceholderPage
-                icon={Bell}
-                title="Driver Alerts"
-                description="Dispatch offers, document verification updates, and payout alerts."
-              />
-            }
-          />
+          <Route path="profile" element={<DriverProfilePage />} />
+          <Route path="onboarding" element={<DriverOnboardingPage />} />
+          <Route path="requests" element={<DriverRequestsPage />} />
+          <Route path="requests/:jobId" element={<DriverJobDetailPage />} />
+          <Route path="active" element={<DriverActiveTripPage />} />
+          <Route path="vehicle" element={<DriverVehiclePage />} />
+          <Route path="earnings" element={<DriverEarningsPage />} />
+          <Route path="notifications" element={<DriverNotificationsPage />} />
         </Route>
 
         {/* Super Admin Portal */}
