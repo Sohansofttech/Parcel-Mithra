@@ -15,7 +15,10 @@ import { UnauthorizedPage } from '@/modules/landing/UnauthorizedPage';
 import { NotFoundPage } from '@/modules/landing/NotFoundPage';
 import { LoginPage } from '@/modules/auth/LoginPage';
 import { RegisterPage } from '@/modules/auth/RegisterPage';
+import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
+import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
+import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
@@ -69,6 +72,9 @@ export function AppRouter() {
           }
         >
           <Route index element={<CustomerHomePage />} />
+          <Route path="profile" element={<CustomerProfilePage />} />
+          <Route path="addresses" element={<SavedAddressesPage />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
           <Route
             path="book"
             element={

@@ -1,6 +1,11 @@
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { ROLES } from '@/constants/appConstants';
 
+/**
+ * Supabase Auth integration boundary.
+ * Credentials are read from public VITE_* variables only.
+ * Never store or reference Supabase service-role keys in the frontend.
+ */
 export const authConfig = Object.freeze({
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
   hasPublishableKey: Boolean(
@@ -106,3 +111,33 @@ export async function refreshSession() {
   if (error) throw new Error(error.message || 'Session refresh failed. Please sign in again.');
   return data.session;
 }
+
+export const authService = {
+  async signIn(email, password) {
+    return signInWithEmail({ email, password });
+  },
+
+  async signUp({ fullName, email, password }) {
+    const data = await signUpWithEmail({ fullName, email, password });
+    return {
+      ...data,
+      emailConfirmationRequired: Boolean(data.user && !data.session),
+    };
+  },
+
+  async signOut() {
+    return signOutSession();
+  },
+
+  async getSession() {
+    return getActiveSession();
+  },
+
+  async refreshSession() {
+    return refreshSession();
+  },
+
+  onAuthStateChange(callback) {
+    return onAuthStateChange((session, event) => callback(event, session));
+  },
+};

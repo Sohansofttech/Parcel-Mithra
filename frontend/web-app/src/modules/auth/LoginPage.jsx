@@ -57,7 +57,7 @@ export function LoginPage() {
           message: 'If an account exists for this email, a password reset link has been sent.',
         });
       } else {
-        const signedInUser = await signIn(email, password);
+        const signedInUser = await signIn(email.trim(), password);
         const redirectFrom = location.state?.from?.pathname;
         const target = redirectFrom || getPortalRouteForRole(signedInUser?.role);
         navigate(target, { replace: true });

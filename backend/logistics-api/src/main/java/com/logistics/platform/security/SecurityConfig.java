@@ -42,6 +42,7 @@ public class SecurityConfig {
     private final SupabaseJwtProperties jwtProperties;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
+    private final ObjectProvider<JwtDecoder> jwtDecoderProvider;
     private final Environment environment;
     private final ObjectProvider<DataSource> dataSourceProvider;
 
@@ -50,6 +51,7 @@ public class SecurityConfig {
             SupabaseJwtProperties jwtProperties,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
+            ObjectProvider<JwtDecoder> jwtDecoderProvider,
             Environment environment,
             ObjectProvider<DataSource> dataSourceProvider
     ) {
@@ -57,6 +59,7 @@ public class SecurityConfig {
         this.jwtProperties = jwtProperties;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
+        this.jwtDecoderProvider = jwtDecoderProvider;
         this.environment = environment;
         this.dataSourceProvider = dataSourceProvider;
     }
@@ -90,6 +93,8 @@ public class SecurityConfig {
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")
+                            .requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/vehicles/categories").authenticated()
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/vehicles/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .anyRequest().authenticated();
                 });
 
@@ -104,11 +109,12 @@ public class SecurityConfig {
                         jwtProperties.getIssuer() != null && !jwtProperties.getIssuer().isBlank(),
                         jwtProperties.getJwksUri() != null && !jwtProperties.getJwksUri().isBlank());
             }
+            JwtDecoder decoder = jwtDecoderProvider.getIfAvailable(this::buildJwtDecoder);
             SupabaseJwtAuthenticationConverter jwtConverter = new SupabaseJwtAuthenticationConverter(dataSource);
             http.oauth2ResourceServer(oauth2 -> oauth2
                     .authenticationEntryPoint(authenticationEntryPoint)
                     .jwt(jwt -> jwt
-                            .decoder(buildJwtDecoder())
+                            .decoder(decoder)
                             .jwtAuthenticationConverter(jwtConverter)
                     )
             );
