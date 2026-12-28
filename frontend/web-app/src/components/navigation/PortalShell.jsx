@@ -23,6 +23,8 @@ export function PortalShell({
   settingsPath,
   tone = 'light',
   accentBadge = 'Foundation Shell',
+  showPortalSwitcher = true,
+  stickySidebar = false,
   children,
 }) {
   const { user, isAuthenticated, role, signOut } = useAuth();
@@ -31,7 +33,7 @@ export function PortalShell({
 
   const handleSignOut = async () => {
     await signOut();
-    navigate(ROUTES.LOGIN);
+    navigate(ROUTES.LOGIN, { replace: true });
   };
 
   const isLocalAdminDashboardPreview =
@@ -54,7 +56,8 @@ export function PortalShell({
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
       <aside
         className={cn(
-          'flex w-full flex-col border-b lg:w-64 lg:border-b-0 lg:border-r',
+          'flex w-full flex-col border-b lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r',
+          stickySidebar && 'lg:sticky lg:top-0 lg:h-screen',
           isDark
             ? 'border-brand-800/60 bg-brand-950 text-slate-200'
             : 'border-slate-200 bg-white text-slate-800'
@@ -71,7 +74,10 @@ export function PortalShell({
 
         <nav
           aria-label={`${portalName} navigation`}
-          className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2"
+          className={cn(
+            'flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2',
+            stickySidebar && 'lg:overflow-y-auto'
+          )}
         >
           {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
@@ -103,31 +109,35 @@ export function PortalShell({
             isDark ? 'border-brand-800/60 text-slate-400' : 'border-slate-200 text-slate-500'
           )}
         >
-          <Link
-            to={ROUTES.HOME}
-            className={cn(
-              'block font-medium hover:underline',
-              isDark ? 'text-slate-200' : 'text-brand-900'
-            )}
-          >
-            ← Switch portal
-          </Link>
-          <div className="flex flex-wrap gap-1.5">
-            {otherPortals.map((target) => (
+          {showPortalSwitcher && (
+            <>
               <Link
-                key={target.role}
-                to={target.to}
+                to={ROUTES.HOME}
                 className={cn(
-                  'rounded-md border px-2 py-1 text-[11px] font-medium transition',
-                  isDark
-                    ? 'border-brand-800 text-slate-300 hover:border-brand-600 hover:text-white'
-                    : 'border-slate-200 text-slate-600 hover:border-brand-600 hover:text-brand-900'
+                  'block font-medium hover:underline',
+                  isDark ? 'text-slate-200' : 'text-brand-900'
                 )}
               >
-                {target.label}
+                ← Switch portal
               </Link>
-            ))}
-          </div>
+              <div className="flex flex-wrap gap-1.5">
+                {otherPortals.map((target) => (
+                  <Link
+                    key={target.role}
+                    to={target.to}
+                    className={cn(
+                      'rounded-md border px-2 py-1 text-[11px] font-medium transition',
+                      isDark
+                        ? 'border-brand-800 text-slate-300 hover:border-brand-600 hover:text-white'
+                        : 'border-slate-200 text-slate-600 hover:border-brand-600 hover:text-brand-900'
+                    )}
+                  >
+                    {target.label}
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
           <p className="text-[11px] opacity-80">PARCEL MITHRA · Bengaluru, India</p>
         </div>
       </aside>
@@ -147,12 +157,14 @@ export function PortalShell({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to={ROUTES.HOME}
-              className="text-xs font-medium text-brand-900 hover:underline lg:hidden"
-            >
-              ← Switch portal
-            </Link>
+            {showPortalSwitcher && (
+              <Link
+                to={ROUTES.HOME}
+                className="text-xs font-medium text-brand-900 hover:underline lg:hidden"
+              >
+                ← Switch portal
+              </Link>
+            )}
             <StatusBadge tone={isAuthenticated ? 'success' : IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview ? 'info' : 'warning'}>
               {isAuthenticated ? 'Authenticated' : resolvedBadge}
             </StatusBadge>

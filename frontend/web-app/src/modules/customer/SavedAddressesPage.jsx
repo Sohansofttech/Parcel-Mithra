@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { TextInput } from '@/components/forms/TextInput';
 import { customerService } from '@/services/api/customerService';
+import { useAuth } from '@/hooks/useAuth';
 
 const EMPTY_FORM = {
   label: '',
@@ -25,6 +26,7 @@ const EMPTY_FORM = {
 };
 
 export function SavedAddressesPage() {
+  const { isCustomerPreview } = useAuth();
   const [addresses, setAddresses] = useState([]);
   const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -222,7 +224,12 @@ export function SavedAddressesPage() {
         </div>
 
         {!showForm && (
-          <Button size="sm" onClick={openAddForm}>
+          <Button
+            size="sm"
+            onClick={openAddForm}
+            disabled={isCustomerPreview}
+            title={isCustomerPreview ? 'Disabled in Development Preview Mode' : undefined}
+          >
             <Plus className="h-4 w-4" />
             Add Address
           </Button>
@@ -434,7 +441,13 @@ export function SavedAddressesPage() {
               </div>
 
               <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
-                <Button variant="outline" size="sm" onClick={() => openEditForm(addr)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openEditForm(addr)}
+                  disabled={isCustomerPreview}
+                  title={isCustomerPreview ? 'Disabled in Development Preview Mode' : undefined}
+                >
                   <Edit3 className="h-3.5 w-3.5" />
                   Edit
                 </Button>
@@ -442,6 +455,8 @@ export function SavedAddressesPage() {
                   variant="ghost"
                   size="sm"
                   onClick={() => setDeleteTarget(addr)}
+                  disabled={isCustomerPreview}
+                  title={isCustomerPreview ? 'Disabled in Development Preview Mode' : undefined}
                   className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

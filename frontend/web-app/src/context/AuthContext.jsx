@@ -16,13 +16,23 @@ import {
   signUpWithEmail,
   updateUserPassword,
 } from '@/services/auth/authService';
+import {
+  DEMO_CUSTOMER_USER,
+  isCustomerPreviewDismissed,
+  isCustomerPreviewEnabled,
+  setCustomerPreviewDismissed,
+} from '@/utils/customerPreview';
 
 export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const customerPreviewEnabled = isCustomerPreviewEnabled();
+  const [previewDismissed, setPreviewDismissed] = useState(() => isCustomerPreviewDismissed());
   const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(authConfig.isConfigured);
+  const [loading, setLoading] = useState(
+    authConfig.isConfigured && !(customerPreviewEnabled && !isCustomerPreviewDismissed())
+  );
   const [authError, setAuthError] = useState(null);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
 
@@ -161,6 +171,8 @@ export function AuthProvider({ children }) {
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    setCustomerPreviewDismissed(true);
+    setPreviewDismissed(true);
     try {
       await signOutSession();
     } finally {
@@ -169,13 +181,17 @@ export function AuthProvider({ children }) {
     }
   }, [applySession]);
 
+  const isPreviewSession = customerPreviewEnabled && !previewDismissed && !session && !user;
+  const effectiveUser = isPreviewSession ? DEMO_CUSTOMER_USER : user;
+
   const value = useMemo(
     () => ({
       session,
-      user,
+      user: effectiveUser,
       accessToken,
-      role: user?.role || null,
-      isAuthenticated: Boolean(user && accessToken),
+      role: effectiveUser?.role || null,
+      isAuthenticated: Boolean((user && accessToken) || isPreviewSession),
+      isCustomerPreview: isPreviewSession,
       isAuthConfigured: authConfig.isConfigured,
       loading,
       authError,
@@ -191,7 +207,9 @@ export function AuthProvider({ children }) {
     }),
     [
       session,
+      effectiveUser,
       user,
+      isPreviewSession,
       accessToken,
       loading,
       authError,

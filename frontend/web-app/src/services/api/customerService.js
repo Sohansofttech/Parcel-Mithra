@@ -1,4 +1,11 @@
 import apiClient from '@/services/api/apiClient';
+import { TWO_WHEELER_CATEGORIES } from '@/constants/appConstants';
+import {
+  assertWritableInPreview,
+  DEMO_CUSTOMER_ADDRESSES,
+  DEMO_CUSTOMER_PROFILE,
+  isCustomerPreviewEnabled,
+} from '@/utils/customerPreview';
 
 const STORAGE_PROFILE_KEY = 'pm_demo_customer_profile_v2';
 const STORAGE_ADDRESSES_KEY = 'pm_demo_customer_addresses_v2';
@@ -71,6 +78,9 @@ function writeLocal(key, value) {
  * Never mask authentication/authorization errors (401/403).
  */
 function isEndpointUnavailable(error) {
+  if (!import.meta.env.DEV) {
+    return false;
+  }
   const status = error?.response?.status;
   return !error?.response || [404, 405, 501].includes(status);
 }
@@ -102,8 +112,21 @@ function toAddressPayload(payload) {
   };
 }
 
+const EMPTY_BOOKINGS_PAGE = {
+  items: [],
+  page: 0,
+  size: 20,
+  totalElements: 0,
+  totalPages: 0,
+  hasNext: false,
+  hasPrevious: false,
+};
+
 export const customerService = {
   async getProfile() {
+    if (isCustomerPreviewEnabled()) {
+      return { data: DEMO_CUSTOMER_PROFILE, isDemo: true, isPreview: true };
+    }
     try {
       const { data } = await apiClient.get('/customers/me');
       return { data: data?.data ?? data, isDemo: false };
@@ -116,6 +139,7 @@ export const customerService = {
   },
 
   async updateProfile(payload) {
+    assertWritableInPreview();
     const requestBody = toUpdateProfilePayload(payload);
     try {
       const { data } = await apiClient.put('/customers/me', requestBody);
@@ -134,6 +158,9 @@ export const customerService = {
   },
 
   async getSavedAddresses() {
+    if (isCustomerPreviewEnabled()) {
+      return { data: DEMO_CUSTOMER_ADDRESSES, isDemo: true, isPreview: true };
+    }
     try {
       const { data } = await apiClient.get('/customers/me/addresses');
       return { data: data?.data ?? data, isDemo: false };
@@ -146,6 +173,7 @@ export const customerService = {
   },
 
   async createAddress(payload) {
+    assertWritableInPreview();
     const requestBody = toAddressPayload(payload);
     try {
       const { data } = await apiClient.post('/customers/me/addresses', requestBody);
@@ -165,6 +193,7 @@ export const customerService = {
   },
 
   async updateAddress(id, payload) {
+    assertWritableInPreview();
     const requestBody = toAddressPayload(payload);
     try {
       const { data } = await apiClient.put(`/customers/me/addresses/${id}`, requestBody);
@@ -183,7 +212,72 @@ export const customerService = {
     }
   },
 
+  async getVehicleCategories() {
+    if (isCustomerPreviewEnabled()) {
+      return { data: TWO_WHEELER_CATEGORIES, isDemo: true, isPreview: true };
+    }
+    try {
+      const { data } = await apiClient.get('/vehicles/categories');
+      return { data: data?.data ?? data ?? TWO_WHEELER_CATEGORIES, isDemo: false };
+    } catch (error) {
+      if (isEndpointUnavailable(error)) {
+        return { data: TWO_WHEELER_CATEGORIES, isDemo: true };
+      }
+      throw error;
+    }
+  },
+
+  async createQuote(payload) {
+    assertWritableInPreview();
+    const { data } = await apiClient.post('/customers/quotes', {
+      pickupLatitude: Number(payload.pickupLatitude),
+      pickupLongitude: Number(payload.pickupLongitude),
+      dropLatitude: Number(payload.dropLatitude),
+      dropLongitude: Number(payload.dropLongitude),
+      vehicleCategory: payload.vehicleCategory,
+    });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async createBooking(payload) {
+    assertWritableInPreview();
+    const { data } = await apiClient.post('/customers/bookings', payload);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async getBookings({ page = 0, size = 20 } = {}) {
+    if (isCustomerPreviewEnabled()) {
+      return { data: { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: true, isPreview: true };
+    }
+    try {
+      const { data } = await apiClient.get('/customers/bookings', { params: { page, size } });
+      return { data: data?.data ?? data ?? { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: false };
+    } catch (error) {
+      if (isEndpointUnavailable(error)) {
+        return { data: { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: true };
+      }
+      throw error;
+    }
+  },
+
+  async getBookingById(id) {
+    if (isCustomerPreviewEnabled()) {
+      throw new Error('Booking details lookup is unavailable in Development Preview Mode.');
+    }
+    const { data } = await apiClient.get(`/customers/bookings/${id}`);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async cancelBooking(id, reason) {
+    assertWritableInPreview();
+    const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
+      reason: reason?.trim() || null,
+    });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
   async deleteAddress(id) {
+    assertWritableInPreview();
     try {
       await apiClient.delete(`/customers/me/addresses/${id}`);
       return { isDemo: false };
