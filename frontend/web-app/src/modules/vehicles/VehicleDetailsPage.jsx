@@ -1,26 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Edit3, FileText, Save, ShieldCheck, Truck, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Edit3, FileText, Save, ShieldCheck, Truck, X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { DemoDataBanner } from '@/components/common/DemoDataBanner';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
+import { FileUploadField } from '@/components/forms/FileUploadField';
 import { SelectInput } from '@/components/forms/SelectInput';
 import { TextInput } from '@/components/forms/TextInput';
 import { vehicleService } from '@/services/api/vehicleService';
-import { COMPLIANCE_STATUS, VEHICLE_CATEGORIES } from '@/constants/appConstants';
+import { COMPLIANCE_STATUS, VEHICLE_DOCUMENT_TYPES } from '@/constants/appConstants';
 
 const COMPLIANCE_TONE = {
-  [COMPLIANCE_STATUS.COMPLIANT]: 'success',
-  [COMPLIANCE_STATUS.EXPIRING_SOON]: 'warning',
-  [COMPLIANCE_STATUS.NON_COMPLIANT]: 'danger',
-  [COMPLIANCE_STATUS.PENDING_REVIEW]: 'info',
+  [COMPLIANCE_STATUS.APPROVED]: 'success',
+  [COMPLIANCE_STATUS.PENDING]: 'warning',
+  [COMPLIANCE_STATUS.REJECTED]: 'danger',
+  [COMPLIANCE_STATUS.NOT_SUBMITTED]: 'neutral',
 };
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
   const { id } = useParams();
   const [vehicle, setVehicle] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [documents, setDocuments] = useState([]);
   const [form, setForm] = useState(null);
   const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -30,16 +36,29 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [successMsg, setSuccessMsg] = useState('');
 
+  const [docType, setDocType] = useState(VEHICLE_DOCUMENT_TYPES[0].value);
+  const [docExpiry, setDocExpiry] = useState('');
+  const [docError, setDocError] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+
   const loadVehicle = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await vehicleService.getVehicleById(id);
-      setVehicle(res.data);
-      setForm(res.data);
-      setIsDemo(res.isDemo);
+      const [vehRes, catRes, docsRes] = await Promise.all([
+        vehicleService.getVehicleById(id),
+        vehicleService.getCategories(),
+        vehicleService.getDocuments(id),
+      ]);
+      setVehicle(vehRes.data);
+      setForm(vehRes.data);
+      setCategories(catRes.data || []);
+      setDocuments(docsRes.data || []);
+      setIsDemo(Boolean(vehRes.isDemo || catRes.isDemo || docsRes.isDemo));
     } catch (err) {
-      setError(err.message || 'Unable to load vehicle details.');
+      setError(
+        err?.response?.data?.message || err.message || 'Unable to load vehicle details.'
+      );
     } finally {
       setLoading(false);
     }
@@ -49,15 +68,34 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
     loadVehicle();
   }, [id]);
 
+  const categoryMap = useMemo(() => {
+    const map = new Map();
+    categories.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [categories]);
+
   const validate = () => {
     const errors = {};
-    if (!form.registrationNumber?.trim()) errors.registrationNumber = 'Registration number is required.';
-    if (!form.makeModel?.trim()) errors.makeModel = 'Make & model is required.';
-    if (!form.payloadCapacityKg || Number(form.payloadCapacityKg) <= 0) {
-      errors.payloadCapacityKg = 'Valid payload capacity is required.';
+    if (!form.categoryId) errors.categoryId = 'Vehicle category is required.';
+    if (!form.registrationNumber?.trim()) {
+      errors.registrationNumber = 'Registration number is required.';
+    } else if (form.registrationNumber.trim().length > 25) {
+      errors.registrationNumber = 'Registration number must not exceed 25 characters.';
     }
-    if (!form.rcNumber?.trim()) errors.rcNumber = 'RC number is required.';
-    if (!form.insuranceProvider?.trim()) errors.insuranceProvider = 'Insurance provider is required.';
+    if (form.manufactureYear !== '' && form.manufactureYear != null) {
+      const year = Number(form.manufactureYear);
+      if (!Number.isInteger(year) || year < 1995 || year > 2035) {
+        errors.manufactureYear = 'Manufacture year must be between 1995 and 2035.';
+      }
+    }
+    const selectedCat = categoryMap.get(form.categoryId);
+    const maxAllowed = selectedCat ? Math.min(50, Number(selectedCat.maxPayloadKg)) : 50;
+    const cap = Number(form.payloadCapacityKg);
+    if (!form.payloadCapacityKg || Number.isNaN(cap) || cap <= 0) {
+      errors.payloadCapacityKg = 'Payload capacity must be greater than 0 kg.';
+    } else if (cap > maxAllowed) {
+      errors.payloadCapacityKg = `Payload capacity must not exceed ${maxAllowed} kg.`;
+    }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -70,20 +108,67 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
 
     setSaving(true);
     try {
-      const res = await vehicleService.updateVehicle(id, {
-        ...form,
-        registrationNumber: form.registrationNumber.trim().toUpperCase(),
-        payloadCapacityKg: Number(form.payloadCapacityKg),
-      });
+      const res = await vehicleService.updateVehicle(id, form);
       setVehicle(res.data);
       setForm(res.data);
       setIsDemo(res.isDemo);
       setIsEditing(false);
       setSuccessMsg('Vehicle information updated successfully.');
     } catch (err) {
-      setError(err.message || 'Failed to update vehicle.');
+      setError(
+        err?.response?.data?.message || err.message || 'Failed to update vehicle.'
+      );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDocumentUpload = async (file) => {
+    setDocError('');
+    setSuccessMsg('');
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      setDocError('Unsupported file type. Upload PDF, JPG, or PNG.');
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
+      setDocError('File size must be between 1 byte and 10 MB.');
+      return;
+    }
+
+    setUploadingDoc(true);
+    try {
+      const res = await vehicleService.registerDocument(id, {
+        documentType: docType,
+        file,
+        expiryDate: docExpiry || null,
+      });
+      setDocuments((prev) => [res.data, ...prev]);
+      setDocExpiry('');
+      setSuccessMsg(
+        res.uploadedToStorage
+          ? `${docType} document uploaded and queued for review.`
+          : `${docType} metadata registered (Storage upload skipped because signedUploadUrl is not configured).`
+      );
+    } catch (err) {
+      setDocError(
+        err?.response?.data?.message || err.message || 'Failed to register vehicle document.'
+      );
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleDownloadDocument = async (docId) => {
+    setDocError('');
+    try {
+      const res = await vehicleService.getDocumentDownloadUrl(id, docId);
+      if (res?.signedUrl) {
+        window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      setDocError(
+        err?.response?.data?.message || err.message || 'Unable to generate signed download URL.'
+      );
     }
   };
 
@@ -107,6 +192,8 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
     );
   }
 
+  const category = categoryMap.get(vehicle.categoryId);
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       {isDemo && <DemoDataBanner endpoint={`GET / PUT /api/v1/vehicles/${id}`} />}
@@ -127,11 +214,12 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
               </h2>
               <StatusBadge tone={COMPLIANCE_TONE[vehicle.complianceStatus] || 'neutral'}>
                 <ShieldCheck className="h-3.5 w-3.5" />
-                {vehicle.complianceStatus.replace(/_/g, ' ')}
+                {(vehicle.complianceStatus || 'PENDING').replace(/_/g, ' ')}
               </StatusBadge>
             </div>
             <p className="text-sm text-slate-500">
-              {vehicle.makeModel} · {vehicle.category.replace(/_/g, ' ')}
+              {[vehicle.make, vehicle.model].filter(Boolean).join(' ') || 'Vehicle'} ·{' '}
+              {category ? category.displayName : vehicle.categoryId}
             </p>
           </div>
         </div>
@@ -158,85 +246,82 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
       )}
 
       {isEditing ? (
-        <form onSubmit={handleSave} noValidate className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
-          <h3 className="font-display text-base font-bold text-slate-900">Edit Vehicle &amp; Compliance Info</h3>
+        <form onSubmit={handleSave} noValidate className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
+          <h3 className="font-display text-base font-bold text-slate-900">Edit Vehicle Specifications</h3>
           <div className="grid gap-4 sm:grid-cols-2">
+            <SelectInput
+              id="edit-cat"
+              label="Vehicle Category"
+              value={form.categoryId || ''}
+              options={
+                categories.length > 0
+                  ? categories.map((c) => ({
+                      value: c.id,
+                      label: `${c.displayName} (max ${c.maxPayloadKg} kg)`,
+                    }))
+                  : [{ value: form.categoryId || '', label: form.categoryId || 'Current category' }]
+              }
+              onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+              error={fieldErrors.categoryId}
+              required
+            />
             <TextInput
               id="edit-reg"
               label="Registration Number"
-              value={form.registrationNumber}
+              maxLength={25}
+              value={form.registrationNumber || ''}
               onChange={(e) => setForm({ ...form, registrationNumber: e.target.value.toUpperCase() })}
               error={fieldErrors.registrationNumber}
               required
             />
-            <SelectInput
-              id="edit-cat"
-              label="Vehicle Type"
-              value={form.category}
-              options={VEHICLE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
+            <TextInput
+              id="edit-make"
+              label="Make"
+              maxLength={80}
+              value={form.make || ''}
+              onChange={(e) => setForm({ ...form, make: e.target.value })}
             />
             <TextInput
               id="edit-model"
-              label="Make & Model"
-              value={form.makeModel}
-              onChange={(e) => setForm({ ...form, makeModel: e.target.value })}
-              error={fieldErrors.makeModel}
-              required
+              label="Model"
+              maxLength={80}
+              value={form.model || ''}
+              onChange={(e) => setForm({ ...form, model: e.target.value })}
+            />
+            <TextInput
+              id="edit-year"
+              type="number"
+              label="Manufacture Year (1995–2035)"
+              value={form.manufactureYear ?? ''}
+              onChange={(e) => setForm({ ...form, manufactureYear: e.target.value })}
+              error={fieldErrors.manufactureYear}
             />
             <TextInput
               id="edit-cap"
               type="number"
-              label="Payload Capacity (kg)"
-              value={form.payloadCapacityKg}
+              step="0.01"
+              label="Payload Capacity (kg, max 50)"
+              value={form.payloadCapacityKg ?? ''}
               onChange={(e) => setForm({ ...form, payloadCapacityKg: e.target.value })}
               error={fieldErrors.payloadCapacityKg}
               required
             />
-            <TextInput
-              id="edit-rc"
-              label="RC Number"
-              value={form.rcNumber}
-              onChange={(e) => setForm({ ...form, rcNumber: e.target.value.toUpperCase() })}
-              error={fieldErrors.rcNumber}
-              required
-            />
-            <TextInput
-              id="edit-rc-exp"
-              type="date"
-              label="RC Expiry Date"
-              value={form.rcExpiryDate || ''}
-              onChange={(e) => setForm({ ...form, rcExpiryDate: e.target.value })}
-            />
-            <TextInput
-              id="edit-ins"
-              label="Insurance Provider"
-              value={form.insuranceProvider}
-              onChange={(e) => setForm({ ...form, insuranceProvider: e.target.value })}
-              error={fieldErrors.insuranceProvider}
-              required
-            />
-            <TextInput
-              id="edit-ins-exp"
-              type="date"
-              label="Insurance Expiry Date"
-              value={form.insuranceExpiryDate || ''}
-              onChange={(e) => setForm({ ...form, insuranceExpiryDate: e.target.value })}
-            />
-            <TextInput
-              id="edit-fit-exp"
-              type="date"
-              label="Fitness Certificate Expiry"
-              value={form.fitnessExpiryDate || ''}
-              onChange={(e) => setForm({ ...form, fitnessExpiryDate: e.target.value })}
-            />
-            <TextInput
-              id="edit-permit"
-              label="Permit Type"
-              value={form.permitType || ''}
-              onChange={(e) => setForm({ ...form, permitType: e.target.value })}
-            />
           </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={Boolean(form.isAvailable)}
+              disabled={vehicle.complianceStatus !== COMPLIANCE_STATUS.APPROVED}
+              onChange={(e) => setForm({ ...form, isAvailable: e.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 disabled:opacity-50"
+            />
+            <span>
+              Available for dispatch{' '}
+              {vehicle.complianceStatus !== COMPLIANCE_STATUS.APPROVED &&
+                '(requires APPROVED compliance)'}
+            </span>
+          </label>
 
           <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
             <Button
@@ -260,52 +345,101 @@ export function VehicleDetailsPage({ backPath = '/driver/vehicle' }) {
           </div>
         </form>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
-          <section className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-              <Truck className="h-5 w-5 text-brand-600" />
-              Vehicle Specifications
-            </h3>
-            <dl className="mt-4 space-y-3 text-sm">
-              {[
-                { label: 'Registration Number', value: vehicle.registrationNumber },
-                { label: 'Vehicle Type', value: vehicle.category.replace(/_/g, ' ') },
-                { label: 'Make & Model', value: vehicle.makeModel },
-                { label: 'Payload Capacity', value: `${vehicle.payloadCapacityKg} kg` },
-                { label: 'Registered Owner', value: vehicle.ownerName || '—' },
-                { label: 'Operating City', value: vehicle.city || 'Bengaluru' },
-              ].map((item) => (
-                <div key={item.label} className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">{item.label}</dt>
-                  <dd className="font-medium text-slate-900">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-6">
-            <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-              <FileText className="h-5 w-5 text-brand-600" />
-              Document &amp; Compliance Info
-            </h3>
-            <dl className="mt-4 space-y-3 text-sm">
-              {[
-                { label: 'RC Number', value: vehicle.rcNumber || '—' },
-                { label: 'RC Valid Until', value: vehicle.rcExpiryDate || '—' },
-                { label: 'Insurance Provider', value: vehicle.insuranceProvider || '—' },
-                { label: 'Insurance Expiry', value: vehicle.insuranceExpiryDate || '—' },
-                { label: 'Fitness Expiry', value: vehicle.fitnessExpiryDate || '—' },
-                { label: 'Permit Type', value: vehicle.permitType || '—' },
-              ].map((item) => (
-                <div key={item.label} className="flex justify-between gap-4 border-b border-slate-100 pb-2">
-                  <dt className="text-slate-500">{item.label}</dt>
-                  <dd className="font-medium text-slate-900">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        </div>
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
+            <Truck className="h-5 w-5 text-brand-600" />
+            Vehicle Specifications
+          </h3>
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            {[
+              { label: 'Registration Number', value: vehicle.registrationNumber },
+              { label: 'Category', value: category ? category.displayName : vehicle.categoryId },
+              { label: 'Make', value: vehicle.make || '—' },
+              { label: 'Model', value: vehicle.model || '—' },
+              { label: 'Manufacture Year', value: vehicle.manufactureYear || '—' },
+              { label: 'Payload Capacity', value: `${vehicle.payloadCapacityKg} kg` },
+              { label: 'Compliance Status', value: vehicle.complianceStatus || 'PENDING' },
+              { label: 'Dispatch Availability', value: vehicle.isAvailable ? 'Available' : 'Unavailable' },
+            ].map((item) => (
+              <div key={item.label} className="flex justify-between gap-4 border-b border-slate-100 pb-2">
+                <dt className="text-slate-500">{item.label}</dt>
+                <dd className="font-medium text-slate-900">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
+
+      {/* Vehicle Compliance Documents */}
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="flex items-center gap-2">
+          <FileText className="h-5 w-5 text-brand-600" />
+          <h3 className="font-display text-base font-bold text-slate-900">
+            Vehicle Compliance Documents
+          </h3>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectInput
+            id="vdoc-type"
+            label="Document Type"
+            value={docType}
+            options={VEHICLE_DOCUMENT_TYPES}
+            onChange={(e) => setDocType(e.target.value)}
+          />
+          <TextInput
+            id="vdoc-expiry"
+            type="date"
+            label="Expiry Date (Optional)"
+            value={docExpiry}
+            onChange={(e) => setDocExpiry(e.target.value)}
+          />
+        </div>
+
+        <FileUploadField
+          id="vdoc-file"
+          label={`Upload ${docType} Document`}
+          description="PDF, JPG, or PNG up to 10 MB (stored in private vehicle-documents bucket)"
+          status={COMPLIANCE_STATUS.NOT_SUBMITTED}
+          disabled={uploadingDoc}
+          error={docError}
+          onFileSelect={handleDocumentUpload}
+        />
+
+        {documents.length > 0 && (
+          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {documents.map((doc) => (
+              <li key={doc.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-900">{doc.documentType}</span>
+                    <StatusBadge tone={COMPLIANCE_TONE[doc.verificationStatus] || 'neutral'}>
+                      {doc.verificationStatus}
+                    </StatusBadge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {doc.mimeType} · {Math.round((doc.fileSizeBytes || 0) / 1024)} KB
+                    {doc.expiryDate ? ` · Expires ${doc.expiryDate}` : ''}
+                  </p>
+                  {doc.rejectionReason && (
+                    <p className="mt-1 text-xs text-rose-600">Rejection reason: {doc.rejectionReason}</p>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleDownloadDocument(doc.id)}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

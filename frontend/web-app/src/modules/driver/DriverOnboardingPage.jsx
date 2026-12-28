@@ -8,37 +8,61 @@ import { TextInput } from '@/components/forms/TextInput';
 import { driverService } from '@/services/api/driverService';
 import { KYC_STATUS, ROUTES } from '@/constants/appConstants';
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+
 export function DriverOnboardingPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    fullName: '',
-    email: '',
-    phoneE164: '',
-    emergencyContact: '',
     licenseNumber: '',
     licenseExpiryDate: '',
     operatingCity: 'Bengaluru',
   });
-  const [dlFile, setDlFile] = useState(null);
+  const [dlFrontFile, setDlFrontFile] = useState(null);
+  const [dlBackFile, setDlBackFile] = useState(null);
   const [idFile, setIdFile] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [isDemo, setIsDemo] = useState(false);
+
+  const validateFile = (file) => {
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      return 'Unsupported file type. Upload PDF, JPG, or PNG.';
+    }
+    if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
+      return 'File size must be between 1 byte and 10 MB.';
+    }
+    return '';
+  };
 
   const validate = () => {
     const errors = {};
-    if (!form.fullName.trim()) errors.fullName = 'Full name is required.';
-    if (!form.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      errors.email = 'Valid email is required.';
+    if (!form.licenseNumber.trim()) {
+      errors.licenseNumber = 'Driving license number is required.';
+    } else if (form.licenseNumber.trim().length > 40) {
+      errors.licenseNumber = 'License number must not exceed 40 characters.';
     }
-    if (!form.phoneE164.trim() || !/^\+?[1-9]\d{9,14}$/.test(form.phoneE164.trim())) {
-      errors.phoneE164 = 'Enter phone in E.164 format (e.g. +919845012345).';
+
+    if (!form.licenseExpiryDate) {
+      errors.licenseExpiryDate = 'License expiry date is required.';
+    } else {
+      const today = new Date().toISOString().slice(0, 10);
+      if (form.licenseExpiryDate <= today) {
+        errors.licenseExpiryDate = 'License expiry date must be in the future.';
+      }
     }
-    if (!form.licenseNumber.trim()) errors.licenseNumber = 'License number is required.';
-    if (!form.licenseExpiryDate) errors.licenseExpiryDate = 'Expiry date is required.';
-    if (!dlFile) errors.dlFile = 'Please attach your Driving License scan.';
-    if (!idFile) errors.idFile = 'Please attach your Government ID (Aadhaar/PAN).';
+
+    if (!form.operatingCity.trim()) {
+      errors.operatingCity = 'Operating city is required.';
+    } else if (form.operatingCity.trim().length > 80) {
+      errors.operatingCity = 'Operating city must not exceed 80 characters.';
+    }
+
+    if (!dlFrontFile) errors.dlFrontFile = 'Please attach your Driving License (Front) scan.';
+    if (!dlBackFile) errors.dlBackFile = 'Please attach your Driving License (Back) scan.';
+    if (!idFile) errors.idFile = 'Please attach your Masked Aadhaar document.';
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -50,12 +74,34 @@ export function DriverOnboardingPage() {
 
     setSubmitting(true);
     try {
-      await driverService.submitOnboarding(form);
-      if (dlFile) await driverService.uploadDocument('DRIVING_LICENSE', dlFile);
-      if (idFile) await driverService.uploadDocument('AADHAAR_PAN', idFile);
+      const onbRes = await driverService.submitOnboarding({
+        licenseNumber: form.licenseNumber.trim().toUpperCase(),
+        licenseExpiryDate: form.licenseExpiryDate,
+        operatingCity: form.operatingCity.trim(),
+      });
+      let demoMode = Boolean(onbRes.isDemo);
+
+      for (const [docType, file] of [
+        ['DRIVING_LICENSE_FRONT', dlFrontFile],
+        ['DRIVING_LICENSE_BACK', dlBackFile],
+        ['AADHAAR_MASKED', idFile],
+      ]) {
+        if (file) {
+          const docRes = await driverService.registerDocument({
+            documentType: docType,
+            file,
+            expiryDate: docType.startsWith('DRIVING_LICENSE') ? form.licenseExpiryDate : null,
+          });
+          demoMode = demoMode || Boolean(docRes.isDemo);
+        }
+      }
+
+      setIsDemo(demoMode);
       setSubmitted(true);
     } catch (err) {
-      setError(err.message || 'Unable to submit onboarding application.');
+      setError(
+        err?.response?.data?.message || err.message || 'Unable to submit onboarding application.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -71,7 +117,7 @@ export function DriverOnboardingPage() {
           Onboarding Application Submitted
         </h2>
         <p className="mt-2 text-sm text-slate-600">
-          Your personal details and KYC documents are now marked <strong>PENDING</strong> review.
+          Your license details and KYC document metadata are now marked <strong>PENDING</strong> review.
           You can track verification status from your Driver Profile.
         </p>
         <div className="mt-6 flex justify-center gap-3">
@@ -88,7 +134,7 @@ export function DriverOnboardingPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <DemoDataBanner endpoint="POST /api/v1/drivers/onboarding" />
+      {isDemo && <DemoDataBanner endpoint="POST /api/v1/drivers/onboarding" />}
 
       <div>
         <h2 className="flex items-center gap-2 font-display text-xl font-bold text-slate-900">
@@ -96,65 +142,30 @@ export function DriverOnboardingPage() {
           Driver Partner Onboarding
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          Complete your personal information, commercial driving license details, and KYC document uploads.
+          Submit your commercial driving license details, operating city, and KYC documents for verification.
         </p>
       </div>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
         <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <h3 className="font-display text-base font-bold text-slate-900">1. Personal Information</h3>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <TextInput
-              id="onb-name"
-              label="Full Name (as on Driving License)"
-              placeholder="Mahesh Gowda"
-              value={form.fullName}
-              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-              error={fieldErrors.fullName}
-              required
-            />
-            <TextInput
-              id="onb-email"
-              type="email"
-              label="Email Address"
-              placeholder="driver@parcelmithra.in"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              error={fieldErrors.email}
-              required
-            />
-            <TextInput
-              id="onb-phone"
-              label="Mobile Number (E.164)"
-              placeholder="+919740054321"
-              value={form.phoneE164}
-              onChange={(e) => setForm({ ...form, phoneE164: e.target.value })}
-              error={fieldErrors.phoneE164}
-              required
-            />
-            <TextInput
-              id="onb-emergency"
-              label="Emergency Contact Number"
-              placeholder="+919845567890"
-              value={form.emergencyContact}
-              onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
-            />
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <h3 className="font-display text-base font-bold text-slate-900">2. License &amp; Operating Zone</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">
+            1. Driving License &amp; Operating Zone
+          </h3>
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <TextInput
               id="onb-dl"
               label="Driving License Number"
               placeholder="KA03-20210045892"
+              maxLength={40}
               value={form.licenseNumber}
               onChange={(e) => setForm({ ...form, licenseNumber: e.target.value.toUpperCase() })}
               error={fieldErrors.licenseNumber}
@@ -172,35 +183,64 @@ export function DriverOnboardingPage() {
             <TextInput
               id="onb-city"
               label="Operating City"
+              maxLength={80}
               value={form.operatingCity}
               onChange={(e) => setForm({ ...form, operatingCity: e.target.value })}
+              error={fieldErrors.operatingCity}
               required
             />
           </div>
         </section>
 
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6">
-          <h3 className="font-display text-base font-bold text-slate-900">3. KYC Document Upload</h3>
+          <h3 className="font-display text-base font-bold text-slate-900">2. KYC Document Upload</h3>
           <FileUploadField
-            id="onb-dl-file"
-            label="Driving License Scan"
-            description="Clear front and back scan (PDF, JPG, PNG)"
-            status={dlFile ? KYC_STATUS.PENDING : KYC_STATUS.NOT_SUBMITTED}
-            fileName={dlFile?.name}
-            error={fieldErrors.dlFile}
+            id="onb-dl-front"
+            label="Driving License (Front)"
+            description="Clear front scan (PDF, JPG, PNG up to 10 MB)"
+            status={dlFrontFile ? KYC_STATUS.PENDING : KYC_STATUS.NOT_SUBMITTED}
+            fileName={dlFrontFile?.name}
+            error={fieldErrors.dlFrontFile}
             onFileSelect={(file) => {
-              setDlFile(file);
-              setFieldErrors((prev) => ({ ...prev, dlFile: '' }));
+              const err = validateFile(file);
+              if (err) {
+                setFieldErrors((prev) => ({ ...prev, dlFrontFile: err }));
+                return;
+              }
+              setDlFrontFile(file);
+              setFieldErrors((prev) => ({ ...prev, dlFrontFile: '' }));
+            }}
+          />
+          <FileUploadField
+            id="onb-dl-back"
+            label="Driving License (Back)"
+            description="Clear back scan (PDF, JPG, PNG up to 10 MB)"
+            status={dlBackFile ? KYC_STATUS.PENDING : KYC_STATUS.NOT_SUBMITTED}
+            fileName={dlBackFile?.name}
+            error={fieldErrors.dlBackFile}
+            onFileSelect={(file) => {
+              const err = validateFile(file);
+              if (err) {
+                setFieldErrors((prev) => ({ ...prev, dlBackFile: err }));
+                return;
+              }
+              setDlBackFile(file);
+              setFieldErrors((prev) => ({ ...prev, dlBackFile: '' }));
             }}
           />
           <FileUploadField
             id="onb-id-file"
-            label="Government ID (Aadhaar / PAN)"
-            description="Identity document matching your full name"
+            label="Masked Aadhaar Card"
+            description="Identity document matching your profile name (PDF, JPG, PNG up to 10 MB)"
             status={idFile ? KYC_STATUS.PENDING : KYC_STATUS.NOT_SUBMITTED}
             fileName={idFile?.name}
             error={fieldErrors.idFile}
             onFileSelect={(file) => {
+              const err = validateFile(file);
+              if (err) {
+                setFieldErrors((prev) => ({ ...prev, idFile: err }));
+                return;
+              }
               setIdFile(file);
               setFieldErrors((prev) => ({ ...prev, idFile: '' }));
             }}
@@ -208,7 +248,12 @@ export function DriverOnboardingPage() {
         </section>
 
         <div className="flex justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => navigate(ROUTES.DRIVER)} disabled={submitting}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(ROUTES.DRIVER)}
+            disabled={submitting}
+          >
             Cancel
           </Button>
           <Button type="submit" disabled={submitting}>

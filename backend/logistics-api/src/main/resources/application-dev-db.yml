@@ -1,10 +1,10 @@
 # Local development profile WITH Supabase PostgreSQL enabled.
-# Activate with: --spring.profiles.active=dev-db (requires SUPABASE_DB_* env vars)
+# Activate with: --spring.profiles.active=dev-db (requires SUPABASE_DB_* or DB_* env vars)
 spring:
   datasource:
-    url: ${SUPABASE_DB_URL}
-    username: ${SUPABASE_DB_USERNAME}
-    password: ${SUPABASE_DB_PASSWORD}
+    url: ${SUPABASE_DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:postgres}?sslmode=${DB_SSL_MODE:require}}
+    username: ${SUPABASE_DB_USERNAME:${DB_USERNAME:}}
+    password: ${SUPABASE_DB_PASSWORD:${DB_PASSWORD:}}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 5

@@ -4,6 +4,7 @@ import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.config.CorsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -36,17 +37,20 @@ public class SecurityConfig {
     private final SupabaseJwtProperties jwtProperties;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
+    private final ObjectProvider<JwtDecoder> jwtDecoderProvider;
 
     public SecurityConfig(
             CorsProperties corsProperties,
             SupabaseJwtProperties jwtProperties,
             RestAuthenticationEntryPoint authenticationEntryPoint,
-            RestAccessDeniedHandler accessDeniedHandler
+            RestAccessDeniedHandler accessDeniedHandler,
+            ObjectProvider<JwtDecoder> jwtDecoderProvider
     ) {
         this.corsProperties = corsProperties;
         this.jwtProperties = jwtProperties;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
+        this.jwtDecoderProvider = jwtDecoderProvider;
     }
 
     @Bean
@@ -67,15 +71,18 @@ public class SecurityConfig {
                         .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                         .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/vehicles/categories").authenticated()
+                        .requestMatchers(ApiConstants.API_V1_PREFIX + "/vehicles/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                         .anyRequest().authenticated()
                 );
 
         if (jwtProperties.isConfigured()) {
             log.info("Supabase JWT resource server enabled using configured JWKS URI.");
+            JwtDecoder decoder = jwtDecoderProvider.getIfAvailable(this::buildJwtDecoder);
             http.oauth2ResourceServer(oauth2 -> oauth2
                     .authenticationEntryPoint(authenticationEntryPoint)
                     .jwt(jwt -> jwt
-                            .decoder(buildJwtDecoder())
+                            .decoder(decoder)
                             .jwtAuthenticationConverter(new SupabaseJwtAuthenticationConverter())
                     )
             );

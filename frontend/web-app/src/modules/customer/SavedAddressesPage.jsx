@@ -11,12 +11,16 @@ import { customerService } from '@/services/api/customerService';
 
 const EMPTY_FORM = {
   label: '',
-  contactName: '',
-  contactPhone: '',
   addressLine: '',
   landmark: '',
   city: 'Bengaluru',
-  pincode: '',
+  state: 'Karnataka',
+  postalCode: '',
+  contactName: '',
+  contactPhone: '',
+  latitude: '',
+  longitude: '',
+  googlePlaceId: '',
   isDefault: false,
 };
 
@@ -44,7 +48,9 @@ export function SavedAddressesPage() {
       setAddresses(res.data || []);
       setIsDemo(res.isDemo);
     } catch (err) {
-      setError(err.message || 'Unable to load saved addresses.');
+      setError(
+        err?.response?.data?.message || err.message || 'Unable to load saved addresses.'
+      );
     } finally {
       setLoading(false);
     }
@@ -56,14 +62,59 @@ export function SavedAddressesPage() {
 
   const validate = () => {
     const errors = {};
-    if (!form.label.trim()) errors.label = 'Address label is required (e.g. Warehouse, Office).';
-    if (!form.contactName.trim()) errors.contactName = 'Contact name is required.';
-    if (!form.contactPhone.trim() || !/^\+?[1-9]\d{9,14}$/.test(form.contactPhone.trim())) {
-      errors.contactPhone = 'Valid phone number is required.';
+    const label = form.label.trim();
+    if (!label) {
+      errors.label = 'Address label is required (e.g. Warehouse, Office).';
+    } else if (label.length > 60) {
+      errors.label = 'Label must not exceed 60 characters.';
     }
-    if (!form.addressLine.trim()) errors.addressLine = 'Street address is required.';
-    if (!form.city.trim()) errors.city = 'City is required.';
-    if (!/^\d{6}$/.test(form.pincode.trim())) errors.pincode = 'Enter a valid 6-digit PIN code.';
+
+    if (!form.addressLine.trim()) {
+      errors.addressLine = 'Street address is required.';
+    } else if (form.addressLine.trim().length > 500) {
+      errors.addressLine = 'Address line must not exceed 500 characters.';
+    }
+
+    if (!form.city.trim()) {
+      errors.city = 'City is required.';
+    } else if (form.city.trim().length > 80) {
+      errors.city = 'City must not exceed 80 characters.';
+    }
+
+    if (form.state.trim().length > 80) {
+      errors.state = 'State must not exceed 80 characters.';
+    }
+
+    const postal = form.postalCode.trim();
+    if (postal && !/^\d{6}$/.test(postal)) {
+      errors.postalCode = 'Postal code must be exactly 6 digits.';
+    }
+
+    const phone = form.contactPhone.trim();
+    if (phone && !/^\+?[1-9]\d{9,14}$/.test(phone)) {
+      errors.contactPhone = 'Enter a valid E.164 or 10-digit phone number.';
+    }
+
+    const latStr = String(form.latitude ?? '').trim();
+    if (!latStr) {
+      errors.latitude = 'Latitude is required (-90 to 90).';
+    } else {
+      const lat = Number(latStr);
+      if (Number.isNaN(lat) || lat < -90 || lat > 90) {
+        errors.latitude = 'Latitude must be between -90 and 90.';
+      }
+    }
+
+    const lngStr = String(form.longitude ?? '').trim();
+    if (!lngStr) {
+      errors.longitude = 'Longitude is required (-180 to 180).';
+    } else {
+      const lng = Number(lngStr);
+      if (Number.isNaN(lng) || lng < -180 || lng > 180) {
+        errors.longitude = 'Longitude must be between -180 and 180.';
+      }
+    }
+
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -77,7 +128,20 @@ export function SavedAddressesPage() {
 
   const openEditForm = (addr) => {
     setEditingId(addr.id);
-    setForm({ ...addr });
+    setForm({
+      label: addr.label || '',
+      addressLine: addr.addressLine || '',
+      landmark: addr.landmark || '',
+      city: addr.city || 'Bengaluru',
+      state: addr.state || 'Karnataka',
+      postalCode: addr.postalCode || '',
+      contactName: addr.contactName || '',
+      contactPhone: addr.contactPhone || '',
+      latitude: addr.latitude ?? '',
+      longitude: addr.longitude ?? '',
+      googlePlaceId: addr.googlePlaceId || '',
+      isDefault: Boolean(addr.isDefault),
+    });
     setFieldErrors({});
     setShowForm(true);
   };
@@ -90,18 +154,35 @@ export function SavedAddressesPage() {
 
     setSaving(true);
     try {
+      const payload = {
+        ...form,
+        label: form.label.trim(),
+        addressLine: form.addressLine.trim(),
+        landmark: form.landmark.trim(),
+        city: form.city.trim(),
+        state: form.state.trim() || 'Karnataka',
+        postalCode: form.postalCode.trim(),
+        contactName: form.contactName.trim(),
+        contactPhone: form.contactPhone.trim(),
+        latitude: Number(form.latitude),
+        longitude: Number(form.longitude),
+        googlePlaceId: form.googlePlaceId.trim(),
+      };
+
       if (editingId) {
-        await customerService.updateAddress(editingId, form);
+        await customerService.updateAddress(editingId, payload);
         setSuccessMsg('Address updated successfully.');
       } else {
-        await customerService.createAddress(form);
+        await customerService.createAddress(payload);
         setSuccessMsg('New address added successfully.');
       }
       setShowForm(false);
       setEditingId(null);
       await loadAddresses();
     } catch (err) {
-      setError(err.message || 'Failed to save address.');
+      setError(
+        err?.response?.data?.message || err.message || 'Failed to save address.'
+      );
     } finally {
       setSaving(false);
     }
@@ -118,7 +199,9 @@ export function SavedAddressesPage() {
       setSuccessMsg(`Deleted "${deleteTarget.label}".`);
       await loadAddresses();
     } catch (err) {
-      setError(err.message || 'Failed to delete address.');
+      setError(
+        err?.response?.data?.message || err.message || 'Failed to delete address.'
+      );
     } finally {
       setDeleting(false);
     }
@@ -147,14 +230,20 @@ export function SavedAddressesPage() {
       </div>
 
       {successMsg && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           {successMsg}
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
           {error}
         </div>
       )}
@@ -184,44 +273,27 @@ export function SavedAddressesPage() {
               id="addr-label"
               label="Location Label"
               placeholder="e.g. Indiranagar Warehouse"
+              maxLength={60}
               value={form.label}
               onChange={(e) => setForm({ ...form, label: e.target.value })}
               error={fieldErrors.label}
               required
             />
             <TextInput
-              id="addr-contact"
-              label="Contact Person"
-              placeholder="Full name"
-              value={form.contactName}
-              onChange={(e) => setForm({ ...form, contactName: e.target.value })}
-              error={fieldErrors.contactName}
-              required
-            />
-            <TextInput
-              id="addr-phone"
-              label="Contact Phone"
-              placeholder="+919845012345"
-              value={form.contactPhone}
-              onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
-              error={fieldErrors.contactPhone}
-              required
-            />
-            <TextInput
-              id="addr-pincode"
-              label="PIN Code"
+              id="addr-postal"
+              label="Postal Code (Optional)"
               placeholder="560038"
               maxLength={6}
-              value={form.pincode}
-              onChange={(e) => setForm({ ...form, pincode: e.target.value })}
-              error={fieldErrors.pincode}
-              required
+              value={form.postalCode}
+              onChange={(e) => setForm({ ...form, postalCode: e.target.value })}
+              error={fieldErrors.postalCode}
             />
             <div className="sm:col-span-2">
               <TextInput
                 id="addr-line"
                 label="Street Address / Building"
                 placeholder="Building, street, industrial area"
+                maxLength={500}
                 value={form.addressLine}
                 onChange={(e) => setForm({ ...form, addressLine: e.target.value })}
                 error={fieldErrors.addressLine}
@@ -232,15 +304,63 @@ export function SavedAddressesPage() {
               id="addr-landmark"
               label="Landmark (Optional)"
               placeholder="Near metro station / gate"
+              maxLength={200}
               value={form.landmark}
               onChange={(e) => setForm({ ...form, landmark: e.target.value })}
             />
             <TextInput
               id="addr-city"
               label="City"
+              maxLength={80}
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
               error={fieldErrors.city}
+              required
+            />
+            <TextInput
+              id="addr-state"
+              label="State"
+              maxLength={80}
+              value={form.state}
+              onChange={(e) => setForm({ ...form, state: e.target.value })}
+              error={fieldErrors.state}
+            />
+            <TextInput
+              id="addr-contact"
+              label="Contact Person (Optional)"
+              placeholder="Full name"
+              maxLength={150}
+              value={form.contactName}
+              onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+            />
+            <TextInput
+              id="addr-phone"
+              label="Contact Phone (Optional)"
+              placeholder="+919845012345"
+              value={form.contactPhone}
+              onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+              error={fieldErrors.contactPhone}
+            />
+            <TextInput
+              id="addr-lat"
+              type="number"
+              step="any"
+              label="Latitude (-90 to 90)"
+              placeholder="12.978369"
+              value={form.latitude}
+              onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+              error={fieldErrors.latitude}
+              required
+            />
+            <TextInput
+              id="addr-lng"
+              type="number"
+              step="any"
+              label="Longitude (-180 to 180)"
+              placeholder="77.640836"
+              value={form.longitude}
+              onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+              error={fieldErrors.longitude}
               required
             />
           </div>
@@ -297,11 +417,20 @@ export function SavedAddressesPage() {
                 <p className="mt-2 text-sm text-slate-700">{addr.addressLine}</p>
                 {addr.landmark && <p className="text-xs text-slate-500">Landmark: {addr.landmark}</p>}
                 <p className="mt-1 text-xs font-medium text-slate-600">
-                  {addr.city} — {addr.pincode}
+                  {addr.city}, {addr.state || 'Karnataka'}
+                  {addr.postalCode ? ` — ${addr.postalCode}` : ''}
                 </p>
-                <p className="mt-2 text-xs text-slate-500">
-                  Contact: {addr.contactName} ({addr.contactPhone})
-                </p>
+                {addr.latitude != null && addr.longitude != null && (
+                  <p className="mt-1 font-mono text-[11px] text-slate-400">
+                    {addr.latitude}, {addr.longitude}
+                  </p>
+                )}
+                {(addr.contactName || addr.contactPhone) && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Contact: {addr.contactName || '—'}
+                    {addr.contactPhone ? ` (${addr.contactPhone})` : ''}
+                  </p>
+                )}
               </div>
 
               <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">

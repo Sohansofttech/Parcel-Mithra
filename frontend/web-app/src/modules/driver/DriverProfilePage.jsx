@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Edit3, Save, ShieldCheck, User, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Download, Edit3, Save, ShieldCheck, User, X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { DemoDataBanner } from '@/components/common/DemoDataBanner';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { FileUploadField } from '@/components/forms/FileUploadField';
 import { TextInput } from '@/components/forms/TextInput';
-import { driverService } from '@/services/api/driverService';
+import { DRIVER_DOCUMENT_CATALOG, driverService } from '@/services/api/driverService';
 import { KYC_STATUS } from '@/constants/appConstants';
 
 const KYC_TONE = {
@@ -16,7 +16,7 @@ const KYC_TONE = {
   [KYC_STATUS.NOT_SUBMITTED]: 'neutral',
 };
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export function DriverProfilePage() {
@@ -29,6 +29,7 @@ export function DriverProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [docErrors, setDocErrors] = useState({});
+  const [docExpiries, setDocExpiries] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -45,7 +46,9 @@ export function DriverProfilePage() {
       setDocs(docsRes.data || []);
       setIsDemo(Boolean(profileRes.isDemo || docsRes.isDemo));
     } catch (err) {
-      setError(err.message || 'Unable to load driver profile.');
+      setError(
+        err?.response?.data?.message || err.message || 'Unable to load driver profile.'
+      );
     } finally {
       setLoading(false);
     }
@@ -55,15 +58,32 @@ export function DriverProfilePage() {
     loadData();
   }, []);
 
+  const docByType = useMemo(() => {
+    const map = new Map();
+    docs.forEach((doc) => {
+      if (!map.has(doc.documentType)) {
+        map.set(doc.documentType, doc);
+      }
+    });
+    return map;
+  }, [docs]);
+
   const validate = () => {
     const errors = {};
-    if (!form.fullName?.trim()) errors.fullName = 'Full name is required.';
-    if (!form.phoneE164?.trim() || !/^\+?[1-9]\d{9,14}$/.test(form.phoneE164.trim())) {
-      errors.phoneE164 = 'Valid phone number is required.';
+    if (form.licenseNumber && form.licenseNumber.trim().length > 40) {
+      errors.licenseNumber = 'License number must not exceed 40 characters.';
     }
-    if (!form.licenseNumber?.trim()) errors.licenseNumber = 'Driving license number is required.';
-    if (!form.licenseExpiryDate) errors.licenseExpiryDate = 'License expiry date is required.';
-    if (!form.operatingCity?.trim()) errors.operatingCity = 'Operating city is required.';
+    if (form.licenseExpiryDate) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (form.licenseExpiryDate <= today) {
+        errors.licenseExpiryDate = 'License expiry date must be in the future.';
+      }
+    }
+    if (!form.operatingCity?.trim()) {
+      errors.operatingCity = 'Operating city is required.';
+    } else if (form.operatingCity.trim().length > 80) {
+      errors.operatingCity = 'Operating city must not exceed 80 characters.';
+    }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -76,47 +96,78 @@ export function DriverProfilePage() {
 
     setSaving(true);
     try {
-      const res = await driverService.updateProfile(form);
+      const res = await driverService.updateProfile({
+        licenseNumber: form.licenseNumber?.trim().toUpperCase() || '',
+        licenseExpiryDate: form.licenseExpiryDate || null,
+        operatingCity: form.operatingCity.trim(),
+      });
       setDriver(res.data);
       setForm(res.data);
       setIsDemo(res.isDemo);
       setIsEditing(false);
       setSuccessMsg('Driver profile updated successfully.');
     } catch (err) {
-      setError(err.message || 'Failed to update driver profile.');
+      setError(
+        err?.response?.data?.message || err.message || 'Failed to update driver profile.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDocumentUpload = async (docType, file) => {
-    setDocErrors((prev) => ({ ...prev, [docType]: '' }));
+  const handleDocumentUpload = async (documentType, file) => {
+    setDocErrors((prev) => ({ ...prev, [documentType]: '' }));
     setSuccessMsg('');
 
     if (!ALLOWED_TYPES.includes(file.type)) {
       setDocErrors((prev) => ({
         ...prev,
-        [docType]: 'Unsupported file type. Please upload PDF, JPG, or PNG.',
+        [documentType]: 'Unsupported file type. Please upload PDF, JPG, or PNG.',
       }));
       return;
     }
-    if (file.size > MAX_FILE_BYTES) {
+    if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
       setDocErrors((prev) => ({
         ...prev,
-        [docType]: 'File exceeds 5 MB limit.',
+        [documentType]: 'File size must be between 1 byte and 10 MB.',
       }));
       return;
     }
 
     try {
-      const res = await driverService.uploadDocument(docType, file);
-      setDocs((prev) => prev.map((d) => (d.type === docType ? res.data : d)));
+      const res = await driverService.registerDocument({
+        documentType,
+        file,
+        expiryDate: docExpiries[documentType] || null,
+      });
+      setDocs((prev) => [res.data, ...prev.filter((d) => d.documentType !== documentType)]);
       setIsDemo(res.isDemo);
-      setSuccessMsg(`Document "${file.name}" submitted for verification.`);
+      setSuccessMsg(
+        res.uploadedToStorage
+          ? `${documentType} uploaded and submitted for verification.`
+          : `${documentType} metadata registered (Storage upload skipped because signedUploadUrl is not configured).`
+      );
     } catch (err) {
       setDocErrors((prev) => ({
         ...prev,
-        [docType]: err.message || 'Upload failed.',
+        [documentType]:
+          err?.response?.data?.message || err.message || 'Document registration failed.',
+      }));
+    }
+  };
+
+  const handleDownload = async (documentType, docId) => {
+    setDocErrors((prev) => ({ ...prev, [documentType]: '' }));
+    try {
+      const res = await driverService.getDocumentDownloadUrl(docId);
+      if (res?.signedUrl) {
+        window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      setDocErrors((prev) => ({
+        ...prev,
+        [documentType]:
+          err?.response?.data?.message || err.message || 'Unable to generate download URL.',
       }));
     }
   };
@@ -131,10 +182,10 @@ export function DriverProfilePage() {
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900">Driver Profile &amp; KYC</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Manage personal information, commercial license details, and compliance documents.
+            Manage commercial driving license details, operating city, and compliance documents.
           </p>
         </div>
-        {!isEditing && (
+        {!isEditing && driver && (
           <Button size="sm" onClick={() => setIsEditing(true)}>
             <Edit3 className="h-4 w-4" />
             Edit Driver Profile
@@ -143,149 +194,183 @@ export function DriverProfilePage() {
       </div>
 
       {successMsg && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           {successMsg}
         </div>
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        >
           {error}
         </div>
       )}
 
-      {/* Profile Section */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
-          <div className="flex items-center gap-3.5">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
-              <User className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="font-display text-base font-bold text-slate-900">{driver?.fullName}</h3>
-              <p className="text-sm text-slate-500">{driver?.email}</p>
-            </div>
-          </div>
-          <StatusBadge tone={KYC_TONE[driver?.kycStatus] || 'neutral'}>
-            KYC: {driver?.kycStatus || KYC_STATUS.NOT_SUBMITTED}
-          </StatusBadge>
-        </div>
-
-        {isEditing ? (
-          <form onSubmit={handleSaveProfile} noValidate className="mt-6 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInput
-                id="drv-name"
-                label="Full Name"
-                value={form.fullName || ''}
-                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                error={fieldErrors.fullName}
-                required
-              />
-              <TextInput
-                id="drv-phone"
-                label="Phone Number"
-                value={form.phoneE164 || ''}
-                onChange={(e) => setForm({ ...form, phoneE164: e.target.value })}
-                error={fieldErrors.phoneE164}
-                required
-              />
-              <TextInput
-                id="drv-license"
-                label="Driving License Number"
-                value={form.licenseNumber || ''}
-                onChange={(e) => setForm({ ...form, licenseNumber: e.target.value.toUpperCase() })}
-                error={fieldErrors.licenseNumber}
-                required
-              />
-              <TextInput
-                id="drv-expiry"
-                type="date"
-                label="License Expiry Date"
-                value={form.licenseExpiryDate || ''}
-                onChange={(e) => setForm({ ...form, licenseExpiryDate: e.target.value })}
-                error={fieldErrors.licenseExpiryDate}
-                required
-              />
-              <TextInput
-                id="drv-city"
-                label="Operating City"
-                value={form.operatingCity || ''}
-                onChange={(e) => setForm({ ...form, operatingCity: e.target.value })}
-                error={fieldErrors.operatingCity}
-                required
-              />
-              <TextInput
-                id="drv-emergency"
-                label="Emergency Contact"
-                value={form.emergencyContact || ''}
-                onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
-              />
-            </div>
-
-            <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setForm(driver);
-                  setFieldErrors({});
-                  setIsEditing(false);
-                }}
-                disabled={saving}
-              >
-                <X className="h-4 w-4" />
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={saving}>
-                <Save className="h-4 w-4" />
-                {saving ? 'Saving…' : 'Save Profile'}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <dl className="mt-6 grid gap-5 sm:grid-cols-2">
-            {[
-              { label: 'Phone Number', value: driver?.phoneE164 || '—' },
-              { label: 'Operating City', value: driver?.operatingCity || 'Bengaluru' },
-              { label: 'Driving License Number', value: driver?.licenseNumber || '—' },
-              { label: 'License Expiry Date', value: driver?.licenseExpiryDate || '—' },
-              { label: 'Emergency Contact', value: driver?.emergencyContact || 'Not provided' },
-              { label: 'Availability', value: driver?.availabilityStatus || 'OFFLINE' },
-            ].map((item) => (
-              <div key={item.label}>
-                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{item.label}</dt>
-                <dd className="mt-1 text-sm font-medium text-slate-900">{item.value}</dd>
+      {driver && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="flex items-center gap-3.5">
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                <User className="h-6 w-6" />
               </div>
-            ))}
-          </dl>
-        )}
-      </section>
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  {driver.fullName || 'Driver Partner'}
+                </h3>
+                <p className="text-sm text-slate-500">{driver.email || '—'}</p>
+              </div>
+            </div>
+            <StatusBadge tone={KYC_TONE[driver.kycStatus] || 'neutral'}>
+              KYC: {driver.kycStatus || KYC_STATUS.NOT_SUBMITTED}
+            </StatusBadge>
+          </div>
+
+          {isEditing && form ? (
+            <form onSubmit={handleSaveProfile} noValidate className="mt-6 space-y-4">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                Identity fields (name, email, phone) are managed by your account identity profile and cannot be updated here.
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInput id="drv-name" label="Full Name" value={driver.fullName || ''} disabled />
+                <TextInput id="drv-phone" label="Phone Number" value={driver.phone || ''} disabled />
+                <TextInput
+                  id="drv-license"
+                  label="Driving License Number"
+                  maxLength={40}
+                  value={form.licenseNumber || ''}
+                  onChange={(e) => setForm({ ...form, licenseNumber: e.target.value.toUpperCase() })}
+                  error={fieldErrors.licenseNumber}
+                />
+                <TextInput
+                  id="drv-expiry"
+                  type="date"
+                  label="License Expiry Date"
+                  value={form.licenseExpiryDate || ''}
+                  onChange={(e) => setForm({ ...form, licenseExpiryDate: e.target.value })}
+                  error={fieldErrors.licenseExpiryDate}
+                />
+                <TextInput
+                  id="drv-city"
+                  label="Operating City"
+                  maxLength={80}
+                  value={form.operatingCity || ''}
+                  onChange={(e) => setForm({ ...form, operatingCity: e.target.value })}
+                  error={fieldErrors.operatingCity}
+                  required
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setForm(driver);
+                    setFieldErrors({});
+                    setIsEditing(false);
+                  }}
+                  disabled={saving}
+                >
+                  <X className="h-4 w-4" />
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={saving}>
+                  <Save className="h-4 w-4" />
+                  {saving ? 'Saving…' : 'Save Profile'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <dl className="mt-6 grid gap-5 sm:grid-cols-2">
+              {[
+                { label: 'Phone Number', value: driver.phone || '—' },
+                { label: 'Operating City', value: driver.operatingCity || 'Bengaluru' },
+                { label: 'Driving License Number', value: driver.licenseNumber || '—' },
+                { label: 'License Expiry Date', value: driver.licenseExpiryDate || '—' },
+                { label: 'Account Status', value: driver.accountStatus || 'ACTIVE' },
+                { label: 'Availability', value: driver.availabilityStatus || 'OFFLINE' },
+              ].map((item) => (
+                <div key={item.label}>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{item.label}</dt>
+                  <dd className="mt-1 text-sm font-medium text-slate-900">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+      )}
 
       {/* Document Upload & Verification Section */}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-brand-600" />
-          <h3 className="font-display text-lg font-bold text-slate-900">
-            Compliance Documents
-          </h3>
+          <h3 className="font-display text-lg font-bold text-slate-900">Compliance Documents</h3>
         </div>
-        <div className="space-y-3">
-          {docs.map((doc) => (
-            <FileUploadField
-              key={doc.type}
-              id={`doc-${doc.type}`}
-              label={doc.label}
-              description={doc.description}
-              status={doc.status}
-              fileName={doc.fileName}
-              uploadedAt={doc.uploadedAt}
-              error={docErrors[doc.type]}
-              onFileSelect={(file) => handleDocumentUpload(doc.type, file)}
-            />
-          ))}
+        <div className="space-y-4">
+          {DRIVER_DOCUMENT_CATALOG.map((spec) => {
+            const uploaded = docByType.get(spec.documentType);
+            const fileLabel = uploaded?.storagePath
+              ? uploaded.storagePath.split('/').pop()
+              : undefined;
+            return (
+              <div key={spec.documentType} className="space-y-2">
+                <FileUploadField
+                  id={`doc-${spec.documentType}`}
+                  label={spec.label}
+                  description={`${spec.description} · PDF, JPG, PNG up to 10 MB`}
+                  status={uploaded?.verificationStatus || KYC_STATUS.NOT_SUBMITTED}
+                  fileName={fileLabel}
+                  uploadedAt={uploaded?.updatedAt?.slice(0, 10)}
+                  error={docErrors[spec.documentType]}
+                  onFileSelect={(file) => handleDocumentUpload(spec.documentType, file)}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <label htmlFor={`exp-${spec.documentType}`}>Expiry (optional):</label>
+                    <input
+                      id={`exp-${spec.documentType}`}
+                      type="date"
+                      value={docExpiries[spec.documentType] || ''}
+                      onChange={(e) =>
+                        setDocExpiries((prev) => ({
+                          ...prev,
+                          [spec.documentType]: e.target.value,
+                        }))
+                      }
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                    />
+                  </div>
+
+                  {uploaded?.rejectionReason && (
+                    <span className="text-xs text-rose-600">
+                      Rejected: {uploaded.rejectionReason}
+                    </span>
+                  )}
+
+                  {uploaded?.id && !isDemo && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDownload(spec.documentType, uploaded.id)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -7,6 +7,7 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.sql.SQLException;
 import java.util.List;
 
 @RestControllerAdvice
@@ -84,6 +86,33 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        if (isUniqueConstraintViolation(ex)) {
+            log.warn("Unique constraint conflict [correlationId={}]", correlationId());
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(
+                            "Resource already exists",
+                            List.of(ErrorDetail.of(
+                                    "DUPLICATE_RESOURCE",
+                                    "A record with the provided unique value already exists."
+                            )),
+                            correlationId()
+                    ));
+        }
+
+        log.warn("Data integrity violation [correlationId={}]", correlationId());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(
+                        "Invalid data reference or constraint",
+                        List.of(ErrorDetail.of(
+                                "DATA_INTEGRITY_VIOLATION",
+                                "The request could not be completed due to a data constraint."
+                        )),
+                        correlationId()
+                ));
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotFound(NoResourceFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -103,6 +132,17 @@ public class GlobalExceptionHandler {
                         List.of(ErrorDetail.of("INTERNAL_ERROR", "Please contact support with the correlation ID.")),
                         correlationId()
                 ));
+    }
+
+    private boolean isUniqueConstraintViolation(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof SQLException sqlEx && "23505".equals(sqlEx.getSQLState())) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private ErrorDetail toErrorDetail(FieldError error) {
