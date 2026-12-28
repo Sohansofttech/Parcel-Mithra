@@ -7,6 +7,7 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import { SelectInput } from '@/components/forms/SelectInput';
 import { TextInput } from '@/components/forms/TextInput';
 import { customerService } from '@/services/api/customerService';
+import { useAuth } from '@/hooks/useAuth';
 
 const CUSTOMER_TYPES = [
   { value: 'INDIVIDUAL', label: 'Individual' },
@@ -16,6 +17,7 @@ const CUSTOMER_TYPES = [
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
 export function CustomerProfilePage() {
+  const { isCustomerPreview } = useAuth();
   const [profile, setProfile] = useState(null);
   const [form, setForm] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -115,7 +117,12 @@ export function CustomerProfilePage() {
         </div>
 
         {!isEditing && profile && (
-          <Button size="sm" onClick={() => setIsEditing(true)}>
+          <Button
+            size="sm"
+            onClick={() => setIsEditing(true)}
+            disabled={isCustomerPreview}
+            title={isCustomerPreview ? 'Disabled in Development Preview Mode' : undefined}
+          >
             <Edit3 className="h-4 w-4" />
             Edit Profile
           </Button>

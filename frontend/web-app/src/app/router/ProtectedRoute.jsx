@@ -4,8 +4,10 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import {
   IS_DEV_DIRECT_PORTAL_MODE,
   LOCAL_ADMIN_DASHBOARD_PREVIEW,
+  ROLES,
   ROUTES,
 } from '@/constants/appConstants';
+import { isCustomerPreviewDismissed, isCustomerPreviewEnabled } from '@/utils/customerPreview';
 
 /**
  * Role-based route guard.
@@ -14,19 +16,27 @@ import {
  * - `LOCAL_ADMIN_DASHBOARD_PREVIEW` opens only the Super Admin dashboard and customer preview
  *   routes on localhost; privileged operations still require backend authentication.
  *   This mode is always disabled in production builds (`import.meta.env.PROD`).
+ * - `isCustomerPreview` (`VITE_CUSTOMER_PREVIEW=true` + `import.meta.env.DEV === true`)
+ *   permits read-only visual preview of CUSTOMER routes only.
  * - When auth is enabled (production builds or `VITE_AUTH_REQUIRED=true`),
  *   unauthenticated users redirect to `/auth/login` and mismatched roles to `/unauthorized`.
  * Backend APIs remain protected by Spring Security regardless of frontend route guards.
  */
 export function ProtectedRoute({ allowedRoles = [], children }) {
-  const { isAuthenticated, isAuthConfigured, role, loading } = useAuth();
+  const { isAuthenticated, isAuthConfigured, isCustomerPreview, role, loading } = useAuth();
   const location = useLocation();
 
   const isLocalAdminDashboardPreview =
     LOCAL_ADMIN_DASHBOARD_PREVIEW &&
     [ROUTES.SUPER_ADMIN_DASHBOARD, ROUTES.SUPER_ADMIN_CUSTOMERS].includes(location.pathname);
 
-  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview) {
+  const isDevCustomerPreview =
+    isCustomerPreviewEnabled() &&
+    !isCustomerPreviewDismissed() &&
+    isCustomerPreview &&
+    allowedRoles.includes(ROLES.CUSTOMER);
+
+  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview || isDevCustomerPreview) {
     return children;
   }
 
