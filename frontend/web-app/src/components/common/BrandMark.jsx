@@ -1,13 +1,13 @@
-import parcelMithraMark from '@/assets/parcel-mithra-mark.svg';
+import parcelMithraLogo from '@/assets/parcel-mithra-logo.png';
 import { cn } from '@/utils/formatters';
 
 export function BrandMark({
   className = '',
   showWordmark = true,
-  subtitle = 'SMART LOGISTICS & DELIVERY',
+  subtitle = 'PICKED UP. DELIVERED. SIMPLIFIED.',
   tone = 'dark',
   size = 'md',
-  markSrc = parcelMithraMark,
+  markSrc = parcelMithraLogo,
 }) {
   const textColor = tone === 'light' ? 'text-white' : 'text-[#0B1F4B]';
   const subColor = tone === 'light' ? 'text-blue-200' : 'text-slate-600';
@@ -17,21 +17,23 @@ export function BrandMark({
       : size === 'lg'
         ? 'h-11 w-11'
         : size === 'header'
-          ? 'h-[60px] w-[60px] sm:h-[80px] sm:w-[80px] object-contain'
+          ? 'h-12 w-12 sm:h-16 sm:w-16 object-contain'
           : 'h-9 w-9 sm:h-10 sm:w-10';
   const wordSize =
     size === 'sm'
       ? 'text-sm sm:text-base'
       : size === 'lg'
         ? 'text-lg sm:text-xl'
-        : 'text-sm sm:text-base lg:text-lg';
+        : size === 'header'
+          ? 'text-base sm:text-lg'
+          : 'text-sm sm:text-base lg:text-lg';
 
   return (
-    <div className={cn('inline-flex min-w-0 items-center gap-2 sm:gap-2.5', className)}>
+    <div className={cn('inline-flex min-w-0 items-center gap-2.5 sm:gap-3', className)}>
       <img
         src={markSrc}
-        alt="PARCEL MITHRA logo mark"
-        className={cn(iconSize, 'shrink-0 rounded-xl shadow-sm')}
+        alt="PARCEL MITHRA official logo"
+        className={cn(iconSize, 'shrink-0 rounded-lg bg-white object-contain')}
       />
       {showWordmark && (
         <div className="min-w-0 leading-none">
