@@ -1,243 +1,259 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileCheck2, Navigation, Power, ShieldCheck, Star, Truck, UserCheck } from 'lucide-react';
-import { Button } from '@/components/common/Button';
-import { DemoDataBanner } from '@/components/common/DemoDataBanner';
-import { StatusBadge } from '@/components/common/StatusBadge';
-import { LoadingState } from '@/components/feedback/LoadingState';
-import { driverService } from '@/services/api/driverService';
-import { DRIVER_AVAILABILITY, KYC_STATUS, ROUTES } from '@/constants/appConstants';
+import {
+  ArrowRight,
+  Bike,
+  ClipboardList,
+  FileCheck2,
+  Navigation,
+  ShieldCheck,
+  Star,
+  Wallet,
+} from 'lucide-react';
+import { DRIVER_ROUTES } from '@/constants/appConstants';
+import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
+import { AvailabilityControlCard } from '@/modules/driver/components/AvailabilityControlCard';
+import { ServiceAreaSelector } from '@/modules/driver/components/ServiceAreaSelector';
+import { KycStatusBadge } from '@/modules/driver/components/DriverStatusBadges';
+import {
+  DriverApiErrorBanner,
+  DriverLoadingState,
+} from '@/modules/driver/components/DriverStateFeedback';
+import * as driverEarningsService from '@/services/driver/driverEarningsService';
+import * as driverJobService from '@/services/driver/driverJobService';
 
-const KYC_TONE = {
-  [KYC_STATUS.APPROVED]: 'success',
-  [KYC_STATUS.PENDING]: 'warning',
-  [KYC_STATUS.REJECTED]: 'danger',
-  [KYC_STATUS.NOT_SUBMITTED]: 'neutral',
-};
-
-const AVAILABILITY_TONE = {
-  [DRIVER_AVAILABILITY.ONLINE]: 'success',
-  [DRIVER_AVAILABILITY.ON_TRIP]: 'info',
-  [DRIVER_AVAILABILITY.OFFLINE]: 'neutral',
-};
+const inrFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 2,
+});
 
 export function DriverHomePage() {
-  const [driver, setDriver] = useState(null);
-  const [docs, setDocs] = useState([]);
-  const [isDemo, setIsDemo] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [toggling, setToggling] = useState(false);
-  const [error, setError] = useState('');
+  const {
+    profile,
+    availabilityStatus,
+    serviceAreas,
+    serviceRadiusKm,
+    kycStatus,
+    loading,
+    error,
+    isOffline,
+    locationPermission,
+    updatingAvailability,
+    updatingServiceAreas,
+    refreshProfile,
+    toggleAvailability,
+    updateServiceAreas,
+  } = useDriverPortal();
 
-  const loadDriver = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [profileRes, docsRes] = await Promise.all([
-        driverService.getProfile(),
-        driverService.getDocuments(),
-      ]);
-      setDriver(profileRes.data);
-      setDocs(docsRes.data || []);
-      setIsDemo(Boolean(profileRes.isDemo || docsRes.isDemo));
-    } catch (err) {
-      setError(err.message || 'Unable to load driver dashboard.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [metrics, setMetrics] = useState({
+    earningsInr: null,
+    todayTripsCount: null,
+    hasActiveTrip: false,
+  });
 
   useEffect(() => {
-    loadDriver();
-  }, []);
+    let active = true;
 
-  const handleToggleAvailability = async (nextStatus) => {
-    if (!driver || toggling) return;
-    setToggling(true);
-    setError('');
-    try {
-      const res = await driverService.updateAvailability(nextStatus);
-      setDriver(res.data);
-      setIsDemo(res.isDemo);
-    } catch (err) {
-      setError(err.message || 'Could not update availability status.');
-    } finally {
-      setToggling(false);
+    async function loadDashboardMetrics() {
+      const [earningsRes, historyRes, activeTripRes] = await Promise.allSettled([
+        driverEarningsService.getEarningsSummary({ period: 'today' }),
+        driverJobService.getTripHistory(),
+        driverJobService.getActiveTrip(),
+      ]);
+
+      if (!active) return;
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const historyItems =
+        historyRes.status === 'fulfilled' && Array.isArray(historyRes.value?.data)
+          ? historyRes.value.data
+          : null;
+
+      const todayTripsCount = historyItems
+        ? historyItems.filter(
+            (trip) =>
+              typeof trip.completedAt === 'string' &&
+              trip.completedAt.startsWith(todayStr)
+          ).length
+        : null;
+
+      setMetrics({
+        earningsInr:
+          earningsRes.status === 'fulfilled'
+            ? earningsRes.value?.data?.netEarningsInr ?? null
+            : null,
+        todayTripsCount,
+        hasActiveTrip:
+          activeTripRes.status === 'fulfilled' && Boolean(activeTripRes.value?.data),
+      });
     }
-  };
 
-  if (loading) return <LoadingState label="Loading driver partner dashboard…" />;
+    if (profile) {
+      loadDashboardMetrics();
+    }
 
-  if (error && !driver) {
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+
+  if (loading && !profile) {
+    return <DriverLoadingState label="Loading driver dashboard…" />;
+  }
+
+  if (error && !profile) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
-        <p className="font-semibold">Unable to load driver workspace</p>
-        <p className="mt-1">{error}</p>
-        <Button size="sm" variant="outline" onClick={loadDriver} className="mt-4">
-          Retry
-        </Button>
-      </div>
+      <DriverApiErrorBanner
+        error={error}
+        title="Unable to load driver dashboard"
+        onRetry={refreshProfile}
+      />
     );
   }
 
-  const isOnline = driver?.availabilityStatus === DRIVER_AVAILABILITY.ONLINE;
-  const approvedDocs = docs.filter((d) => d.status === KYC_STATUS.APPROVED).length;
-
   return (
     <div className="space-y-6">
-      {isDemo && <DemoDataBanner endpoint="GET /api/v1/drivers/me" />}
-
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {error}
-        </div>
+        <DriverApiErrorBanner
+          error={error}
+          title="Could not refresh driver profile"
+          onRetry={refreshProfile}
+        />
       )}
 
-      {/* Duty Status & Quick Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-display text-xl font-bold text-slate-900">
-              {driver?.fullName || 'Driver Partner'}
-            </h2>
-            <StatusBadge tone={AVAILABILITY_TONE[driver?.availabilityStatus] || 'neutral'}>
-              {driver?.availabilityStatus || DRIVER_AVAILABILITY.OFFLINE}
-            </StatusBadge>
-            <StatusBadge tone={KYC_TONE[driver?.kycStatus] || 'neutral'}>
-              KYC: {driver?.kycStatus || KYC_STATUS.NOT_SUBMITTED}
-            </StatusBadge>
+      {/* Summary Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              KYC Review Status
+            </p>
+            <ShieldCheck className="h-4 w-4 text-brand-600" />
           </div>
-          <p className="mt-1 text-sm text-slate-500">
-            License: {driver?.licenseNumber || 'Not submitted'} · {driver?.operatingCity || 'Bengaluru'}
+          <div className="mt-3">
+            <KycStatusBadge status={kycStatus} />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Licence: {profile?.licenseNumber || 'Not submitted'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            size="sm"
-            variant={isOnline ? 'outline' : 'primary'}
-            disabled={toggling}
-            onClick={() =>
-              handleToggleAvailability(
-                isOnline ? DRIVER_AVAILABILITY.OFFLINE : DRIVER_AVAILABILITY.ONLINE
-              )
-            }
-          >
-            <Power className="h-4 w-4" />
-            {toggling
-              ? 'Updating…'
-              : isOnline
-                ? 'Go Offline'
-                : 'Go Online'}
-          </Button>
-          <Link to={ROUTES.DRIVER_PROFILE}>
-            <Button variant="outline" size="sm">
-              <UserCheck className="h-4 w-4" />
-              Profile &amp; KYC
-            </Button>
-          </Link>
-          <Link to={ROUTES.DRIVER_VEHICLE}>
-            <Button variant="outline" size="sm">
-              <Truck className="h-4 w-4" />
-              My Vehicle
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Duty Status</p>
-          <p className="mt-2 font-display text-2xl font-bold text-slate-900">
-            {driver?.availabilityStatus || 'OFFLINE'}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">PUT /api/v1/drivers/availability</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">KYC Verification</p>
-          <p className="mt-2 font-display text-2xl font-bold text-slate-900">
-            {driver?.kycStatus || 'NOT_SUBMITTED'}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Today&apos;s Trips
+            </p>
+            <Navigation className="h-4 w-4 text-brand-600" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
+            {metrics.todayTripsCount !== null ? metrics.todayTripsCount : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {approvedDocs}/{docs.length} documents approved
+            {metrics.hasActiveTrip
+              ? '1 active delivery currently assigned'
+              : 'Two-wheeler trips completed today'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Completed Trips</p>
-          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-            {driver?.completedTripsCount ?? 0}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Bengaluru urban deliveries</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Partner Rating</p>
-          <p className="mt-2 flex items-center gap-1.5 font-display text-2xl font-bold text-slate-900 tabular-nums">
-            {Number(driver?.ratingAvg ?? 0).toFixed(2)}
-            <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Customer feedback average</p>
-        </div>
-      </div>
-
-      {/* Onboarding & Compliance Checklist */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-              <FileCheck2 className="h-5 w-5 text-brand-600" />
-              Document Verification Status
-            </h3>
-            <Link to={ROUTES.DRIVER_PROFILE} className="text-xs font-semibold text-brand-600 hover:underline">
-              Upload docs →
-            </Link>
-          </div>
-          <ul className="mt-4 space-y-2.5">
-            {docs.map((doc) => (
-              <li
-                key={doc.type}
-                className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3.5 py-2.5"
-              >
-                <div>
-                  <p className="text-sm font-medium text-slate-900">{doc.label}</p>
-                  <p className="text-xs text-slate-500">{doc.fileName || 'No file uploaded yet'}</p>
-                </div>
-                <StatusBadge tone={KYC_TONE[doc.status] || 'neutral'}>
-                  {doc.status}
-                </StatusBadge>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
-          <div>
-            <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
-              <ShieldCheck className="h-5 w-5 text-brand-600" />
-              Partner Onboarding
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Complete your personal details, commercial driving license information, and KYC uploads to receive Bengaluru dispatch requests.
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Verified Earnings
             </p>
+            <Wallet className="h-4 w-4 text-brand-600" />
           </div>
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <Link to={ROUTES.DRIVER_ONBOARDING}>
-              <Button size="sm">
-                <Navigation className="h-4 w-4" />
-                {driver?.onboardingCompleted ? 'Review Onboarding Form' : 'Start Onboarding'}
-              </Button>
-            </Link>
-            <Link to="/driver/requests">
-              <Button variant="outline" size="sm">
-                View Trip Requests
-              </Button>
-            </Link>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
+            {metrics.earningsInr !== null
+              ? inrFormatter.format(metrics.earningsInr)
+              : '—'}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Synced from driver_earnings ledger
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Rating &amp; Trips
+            </p>
+            <Star className="h-4 w-4 text-signal-500" />
           </div>
-        </section>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
+            {Number(profile?.ratingAvg ?? 0).toFixed(2)} ★
+          </p>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {profile?.completedTripsCount ?? 0} total completed trips
+          </p>
+        </div>
       </div>
+
+      {/* Duty Toggle */}
+      <AvailabilityControlCard
+        availabilityStatus={availabilityStatus}
+        kycStatus={kycStatus}
+        isOffline={isOffline}
+        locationPermission={locationPermission}
+        updating={updatingAvailability}
+        onToggleAvailability={toggleAvailability}
+      />
+
+      {/* Service Areas */}
+      <ServiceAreaSelector
+        serviceAreas={serviceAreas}
+        serviceRadiusKm={serviceRadiusKm}
+        isOffline={isOffline}
+        saving={updatingServiceAreas}
+        onSaveServiceAreas={updateServiceAreas}
+      />
+
+      {/* Quick Actions */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            to: DRIVER_ROUTES.requests,
+            title: 'Job Offers',
+            desc: 'Review nearby Bengaluru two-wheeler parcel offers.',
+            icon: ClipboardList,
+          },
+          {
+            to: DRIVER_ROUTES.active,
+            title: 'Active Trip',
+            desc: 'Track current pickup, transit, and handover stages.',
+            icon: Navigation,
+          },
+          {
+            to: DRIVER_ROUTES.onboarding,
+            title: 'Onboarding & KYC',
+            desc: 'Upload driving licence, ID, RC, and insurance files.',
+            icon: FileCheck2,
+          },
+          {
+            to: DRIVER_ROUTES.vehicle,
+            title: 'My Two-Wheeler',
+            desc: 'Verify scooter/motorcycle details and cargo capacity.',
+            icon: Bike,
+          },
+        ].map(({ to, title, desc, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            className="group flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-brand-300 hover:shadow-sm"
+          >
+            <div className="space-y-1">
+              <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+                <Icon className="h-4 w-4" />
+              </div>
+              <h3 className="text-sm font-semibold text-slate-900 group-hover:text-brand-700">
+                {title}
+              </h3>
+              <p className="text-xs text-slate-500">{desc}</p>
+            </div>
+            <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-brand-600" />
+          </Link>
+        ))}
+      </section>
     </div>
   );
 }

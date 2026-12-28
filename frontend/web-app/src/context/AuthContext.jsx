@@ -1,84 +1,75 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import apiClient, {
   registerAccessTokenGetter,
+  registerTokenRefresher,
   registerUnauthorizedHandler,
 } from '@/services/api/apiClient';
 import {
   authConfig,
-  authService,
-  extractRoleFromSession,
+  getActiveSession,
+  mapSessionUser,
+  onAuthStateChange,
+  refreshSession as refreshSupabaseSession,
+  requestPasswordReset,
+  signInWithEmail,
+  signOutSession,
+  signUpWithEmail,
+  updateUserPassword,
 } from '@/services/auth/authService';
 
 export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
-  const [accessToken, setAccessToken] = useState(null);
   const [loading, setLoading] = useState(authConfig.isConfigured);
-  const tokenRef = useRef(null);
+  const [authError, setAuthError] = useState(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
-  const syncToken = useCallback((token) => {
-    tokenRef.current = token || null;
-    setAccessToken(token || null);
-  }, []);
+  const accessToken = session?.access_token || null;
+  const accessTokenRef = useRef(accessToken);
+  accessTokenRef.current = accessToken;
 
   useEffect(() => {
-    registerAccessTokenGetter(() => tokenRef.current);
+    registerAccessTokenGetter(async () => {
+      const currentSession = await getActiveSession();
+      const currentToken = currentSession?.access_token || null;
+      accessTokenRef.current = currentToken;
+      return currentToken;
+    });
+    return () => registerAccessTokenGetter(() => null);
   }, []);
 
-  const hydrateIdentity = useCallback(async (session) => {
-    if (!session?.access_token) {
-      syncToken(null);
-      setUser(null);
-      return null;
+  const applySession = useCallback(async (nextSession) => {
+    accessTokenRef.current = nextSession?.access_token || null;
+    setSession(nextSession);
+    const mapped = mapSessionUser(nextSession);
+    if (!mapped || !nextSession?.access_token) {
+      setUser(mapped);
+      return mapped;
     }
-
-    syncToken(session.access_token);
-    const jwtRole = extractRoleFromSession(session);
 
     try {
       const { data } = await apiClient.get('/auth/me', {
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: { Authorization: `Bearer ${nextSession.access_token}` },
       });
       const me = data?.data ?? data;
       const resolvedUser = {
-        id: me?.id || session.user?.id,
-        email: me?.email || session.user?.email,
-        fullName: me?.fullName || session.user?.user_metadata?.full_name || null,
+        ...mapped,
+        id: me?.id || mapped.id,
+        email: me?.email || mapped.email,
+        fullName: me?.fullName || mapped.fullName,
         phone: me?.phone || null,
-        role: me?.primaryRole || jwtRole,
-        roles: me?.roles || (jwtRole ? [jwtRole] : []),
+        role: me?.primaryRole || mapped.role,
+        roles: me?.roles || (mapped.role ? [mapped.role] : []),
       };
       setUser(resolvedUser);
       return resolvedUser;
     } catch {
-      const fallbackUser = {
-        id: session.user?.id,
-        email: session.user?.email,
-        fullName: session.user?.user_metadata?.full_name || null,
-        role: jwtRole,
-        roles: jwtRole ? [jwtRole] : [],
-      };
-      setUser(fallbackUser);
-      return fallbackUser;
+      setUser(mapped);
+      return mapped;
     }
-  }, [syncToken]);
-
-  const signOut = useCallback(async () => {
-    try {
-      await authService.signOut();
-    } finally {
-      syncToken(null);
-      setUser(null);
-    }
-  }, [syncToken]);
-
-  useEffect(() => {
-    registerUnauthorizedHandler(() => {
-      syncToken(null);
-      setUser(null);
-    });
-  }, [syncToken]);
+  }, []);
 
   useEffect(() => {
     if (!authConfig.isConfigured) {
@@ -87,71 +78,131 @@ export function AuthProvider({ children }) {
     }
 
     let active = true;
-    authService
-      .getSession()
-      .then((session) => {
-        if (active) return hydrateIdentity(session);
-        return null;
+
+    getActiveSession()
+      .then((initialSession) => {
+        if (!active) return;
+        applySession(initialSession);
       })
-      .catch(() => {
-        if (active) {
-          syncToken(null);
-          setUser(null);
-        }
+      .catch((err) => {
+        if (!active) return;
+        setAuthError(err.message || 'Unable to restore session.');
       })
       .finally(() => {
         if (active) setLoading(false);
       });
 
-    const subscription = authService.onAuthStateChange((_event, session) => {
+    const subscription = onAuthStateChange((nextSession, event) => {
       if (!active) return;
-      hydrateIdentity(session);
+      applySession(nextSession);
+      setAuthError(null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setPasswordRecovery(false);
+      }
     });
 
     return () => {
       active = false;
-      subscription?.unsubscribe?.();
+      subscription.unsubscribe();
     };
-  }, [hydrateIdentity, syncToken]);
+  }, [applySession]);
 
-  const signIn = useCallback(
-    async (email, password) => {
-      const { session } = await authService.signIn(email, password);
-      return hydrateIdentity(session);
-    },
-    [hydrateIdentity]
-  );
+  const signIn = useCallback(async (email, password) => {
+    setAuthError(null);
+    const data = await signInWithEmail({ email, password });
+    return applySession(data.session);
+  }, [applySession]);
 
-  const signUp = useCallback(
-    async ({ fullName, email, password }) => {
-      const res = await authService.signUp({ fullName, email, password });
-      if (res.session) {
-        await hydrateIdentity(res.session);
-      }
-      return res;
-    },
-    [hydrateIdentity]
-  );
+  const signUp = useCallback(async ({ fullName, email, password }) => {
+    setAuthError(null);
+    const data = await signUpWithEmail({ fullName, email, password });
+    if (data.session) {
+      applySession(data.session);
+    }
+    return data;
+  }, [applySession]);
 
-  const refreshSession = useCallback(async () => {
-    const session = await authService.refreshSession();
-    return hydrateIdentity(session);
-  }, [hydrateIdentity]);
+  const sendPasswordReset = useCallback(async (email) => {
+    setAuthError(null);
+    return requestPasswordReset(email);
+  }, []);
+
+  const completePasswordReset = useCallback(async (newPassword) => {
+    setAuthError(null);
+    const data = await updateUserPassword(newPassword);
+    setPasswordRecovery(false);
+    return data;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const next = await refreshSupabaseSession();
+    await applySession(next);
+    return next;
+  }, [applySession]);
+
+  useEffect(() => {
+    if (!authConfig.isConfigured) {
+      registerTokenRefresher(null);
+      registerUnauthorizedHandler(null);
+      return undefined;
+    }
+    registerTokenRefresher(refresh);
+    registerUnauthorizedHandler(() => {
+      accessTokenRef.current = null;
+      setSession(null);
+      setUser(null);
+    });
+    return () => {
+      registerTokenRefresher(null);
+      registerUnauthorizedHandler(null);
+    };
+  }, [refresh]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await signOutSession();
+    } finally {
+      await applySession(null);
+      setAuthError(null);
+    }
+  }, [applySession]);
 
   const value = useMemo(
     () => ({
+      session,
       user,
+      accessToken,
       role: user?.role || null,
       isAuthenticated: Boolean(user && accessToken),
       isAuthConfigured: authConfig.isConfigured,
       loading,
+      authError,
+      passwordRecovery,
       setLoading,
       signIn,
       signUp,
+      sendPasswordReset,
+      completePasswordReset,
+      refresh,
+      refreshSession: refresh,
       signOut,
-      refreshSession,
     }),
-    [user, accessToken, loading, signIn, signUp, signOut, refreshSession]
+    [
+      session,
+      user,
+      accessToken,
+      loading,
+      authError,
+      passwordRecovery,
+      signIn,
+      signUp,
+      sendPasswordReset,
+      completePasswordReset,
+      refresh,
+      signOut,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

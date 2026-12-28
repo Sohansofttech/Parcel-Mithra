@@ -5,6 +5,7 @@ spring:
     import:
       - optional:file:.env[.properties]
       - optional:file:../../.env[.properties]
+      - optional:file:backend/logistics-api/.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
@@ -57,8 +58,10 @@ app:
       bucket: ${SUPABASE_STORAGE_BUCKET:parcel-mithra-private}
       signed-url-ttl-seconds: ${SUPABASE_STORAGE_SIGNED_URL_TTL:300}
     jwt:
-      issuer: ${SUPABASE_JWT_ISSUER:}
-      jwks-uri: ${SUPABASE_JWT_JWKS_URI:${SUPABASE_JWKS_URI:${SUPABASE_JWKS_URL:}}}
+      # Supports canonical SUPABASE_JWT_ISSUER_URI / SUPABASE_JWKS_URI
+      # and legacy SUPABASE_JWT_ISSUER / SUPABASE_JWT_JWKS_URI / SUPABASE_JWKS_URL env vars
+      issuer: ${SUPABASE_JWT_ISSUER_URI:${SUPABASE_JWT_ISSUER:}}
+      jwks-uri: ${SUPABASE_JWKS_URI:${SUPABASE_JWT_JWKS_URI:${SUPABASE_JWKS_URL:}}}
   integrations:
     razorpay:
       key-id: ${RAZORPAY_KEY_ID:}

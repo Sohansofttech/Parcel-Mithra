@@ -1,4 +1,6 @@
-# Database Schema Plan
+# Database Schema Plan (Legacy v0 12-Table Draft — Superseded)
+
+> **Superseded:** This document describes the initial v0 12-table draft (`database/migrations/001_initial_schema.sql`). For the canonical **35-table**, **two-wheeler-only** (`MOTORCYCLE`, `SCOOTER`, `ELECTRIC_TWO_WHEELER`, max payload `<= 50.00 kg`) Supabase schema, see [canonical-schema-reconciliation.md](canonical-schema-reconciliation.md), [er-diagram.md](er-diagram.md), and `database/supabase/migrations/`.
 
 ## Design Review Summary
 

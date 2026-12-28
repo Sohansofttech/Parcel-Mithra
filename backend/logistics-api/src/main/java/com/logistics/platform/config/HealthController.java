@@ -5,6 +5,8 @@ import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.security.SupabaseJwtProperties;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +26,8 @@ import java.util.List;
 @RequestMapping(ApiConstants.API_V1_PREFIX + "/health")
 @Tag(name = "Health", description = "Service liveness and configuration readiness checks")
 public class HealthController {
+
+    private static final Logger log = LoggerFactory.getLogger(HealthController.class);
 
     private final Environment environment;
     private final ObjectProvider<DataSource> dataSourceProvider;
@@ -77,6 +81,7 @@ public class HealthController {
         try (Connection connection = dataSource.getConnection()) {
             return connection.isValid(2) ? "CONNECTED" : "UNAVAILABLE";
         } catch (Exception ex) {
+            log.warn("Database health check failed [{}]: {}", ex.getClass().getSimpleName(), ex.getMessage());
             return "UNAVAILABLE";
         }
     }

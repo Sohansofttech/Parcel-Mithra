@@ -142,7 +142,7 @@ export function CustomerHomePage() {
               <dt className="flex items-center gap-2 text-slate-500">
                 <Phone className="h-4 w-4" /> Phone
               </dt>
-              <dd className="font-medium text-slate-900">{profile?.phoneE164 || 'Not provided'}</dd>
+              <dd className="font-medium text-slate-900">{profile?.phone || profile?.phoneE164 || 'Not provided'}</dd>
             </div>
             <div className="flex items-center justify-between gap-4">
               <dt className="flex items-center gap-2 text-slate-500">
@@ -173,7 +173,7 @@ export function CustomerHomePage() {
                     {addr.isDefault && <StatusBadge tone="info">Default</StatusBadge>}
                   </div>
                   <p className="mt-1 text-xs text-slate-600">
-                    {addr.addressLine}, {addr.city} - {addr.pincode}
+                    {addr.addressLine}, {addr.city} - {addr.postalCode || addr.pincode}
                   </p>
                 </li>
               ))}

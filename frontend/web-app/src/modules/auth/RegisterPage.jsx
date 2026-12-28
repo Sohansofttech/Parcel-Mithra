@@ -41,20 +41,20 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      const res = await signUp({
+      const data = await signUp({
         fullName: fullName.trim(),
         email: email.trim(),
         password,
       });
-      if (res?.emailConfirmationRequired) {
+      if (!data?.session) {
         setConfirmationNotice(
-          'Account created! Please check your email inbox and confirm your email address before signing in.'
+          'Account created! Please check your inbox to verify your email before signing in.'
         );
       } else {
         navigate(ROUTES.HOME, { replace: true });
       }
     } catch (err) {
-      setFeedback(err.message || 'Unable to create account.');
+      setFeedback({ tone: 'error', message: err.message || 'Unable to create account.' });
     } finally {
       setSubmitting(false);
     }
@@ -63,20 +63,21 @@ export function RegisterPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Link to={ROUTES.HOME}>
-            <BrandMark />
+            <BrandMark size="sm" />
           </Link>
           <StatusBadge tone={isAuthConfigured ? 'success' : 'warning'}>
-            {isAuthConfigured ? 'Auth Ready' : 'Not Wired'}
+            {isAuthConfigured ? 'Auth Ready' : 'Not Configured'}
           </StatusBadge>
         </div>
 
-        <h1 className="mt-6 font-display text-2xl font-bold text-brand-900">
-          Create your Parcel Mithra account
+        <h1 className="mt-6 font-display text-2xl font-bold text-[#0B1F4B]">
+          Create your PARCEL MITHRA account
         </h1>
-        <p className="mt-1.5 text-sm text-slate-500">
-          Move Smarter. Deliver Better. Account registration provisions your session via Supabase Auth and Spring Boot.
+        <p className="mt-1.5 text-sm text-slate-600">
+          Move Smarter. Deliver Better. Standard signup provisions a customer profile; driver and
+          admin roles require trusted approval.
         </p>
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
@@ -84,6 +85,7 @@ export function RegisterPage() {
             id="register-name"
             label="Full name"
             placeholder="Kiran Kumar"
+            autoComplete="name"
             value={fullName}
             onChange={(e) => {
               setFullName(e.target.value);
@@ -138,9 +140,13 @@ export function RegisterPage() {
           {feedback && (
             <div
               role="alert"
-              className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800"
+              className={
+                feedback.tone === 'success'
+                  ? 'rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800'
+                  : 'rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800'
+              }
             >
-              {feedback}
+              {feedback.message}
             </div>
           )}
 
@@ -150,9 +156,9 @@ export function RegisterPage() {
           </Button>
         </form>
 
-        <p className="mt-6 text-center text-xs text-slate-500">
+        <p className="mt-6 text-center text-xs text-slate-600">
           Already registered?{' '}
-          <Link to={ROUTES.LOGIN} className="font-semibold text-brand-600 hover:underline">
+          <Link to={ROUTES.LOGIN} className="font-semibold text-[#1E6BFF] hover:underline">
             Sign in
           </Link>
         </p>
