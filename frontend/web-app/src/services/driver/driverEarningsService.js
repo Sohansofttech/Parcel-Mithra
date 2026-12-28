@@ -95,7 +95,12 @@ export async function getEarningsSummary(params = {}, options = {}) {
     liveRequest: () => apiClient.get('/driver/earnings/summary', { params }),
     sampleResolver: (store) => {
       const filtered = filterLedgerEntries(store.earningsLedger, params);
-      return summarizeLedger(filtered);
+      return {
+        ...summarizeLedger(filtered),
+        cashDueInr: Number(store.profile?.cashDueInr || 0),
+        cashDueLimitInr: Number(store.profile?.cashDueLimitInr || 1500),
+        cashJobsBlocked: Boolean(store.profile?.cashJobsBlocked),
+      };
     },
   });
 }
@@ -105,5 +110,13 @@ export async function listEarningsLedger(params = {}, options = {}) {
     env: options.env,
     liveRequest: () => apiClient.get('/driver/earnings', { params }),
     sampleResolver: (store) => filterLedgerEntries(store.earningsLedger, params),
+  });
+}
+
+export async function listPayouts(params = {}, options = {}) {
+  return runDriverService({
+    env: options.env,
+    liveRequest: () => apiClient.get('/driver/payouts', { params }),
+    sampleResolver: (store) => store.payouts || [],
   });
 }

@@ -10,12 +10,15 @@ const ALLOWED_POD_PHOTO_TYPES = ['image/jpeg', 'image/png'];
 
 export function ProofOfDeliveryForm({
   defaultRecipientName = '',
+  paymentMethod = 'RAZORPAY_UPI',
+  collectCashInr = 0,
   isOffline = false,
   onSubmitPod,
 }) {
   const photoInputId = useId();
   const [recipientName, setRecipientName] = useState(defaultRecipientName);
   const [handoverReference, setHandoverReference] = useState('');
+  const [cashCollectedConfirmed, setCashCollectedConfirmed] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState(null);
   const [signatureDataUrl, setSignatureDataUrl] = useState(null);
@@ -92,11 +95,20 @@ export function ProofOfDeliveryForm({
       return;
     }
 
+    const isCod = paymentMethod === 'CASH_ON_DELIVERY';
+    if (isCod && !cashCollectedConfirmed) {
+      setValidationError(
+        `Confirm collecting ₹${Number(collectCashInr || 0).toFixed(2)} cash from the receiver.`
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       await onSubmitPod({
         recipientName: recipientName.trim(),
         handoverReference: handoverReference.trim(),
+        cashCollectedConfirmed: isCod ? cashCollectedConfirmed : false,
         photoFile,
         photoName: photoFile?.name || null,
         signatureDataUrl,
@@ -137,16 +149,42 @@ export function ProofOfDeliveryForm({
         />
         <TextInput
           id="pod-handover-reference"
-          label="Handover Reference / OTP"
+          label="Delivery Code (OTP) / Handover Reference"
           value={handoverReference}
           onChange={(e) => {
             setHandoverReference(e.target.value);
             setValidationError(null);
           }}
-          placeholder="POD-8841 or 4-digit OTP"
+          placeholder="4-digit delivery code or POD ref"
           required
         />
       </div>
+
+      {paymentMethod === 'CASH_ON_DELIVERY' && (
+        <div className="rounded-xl border border-amber-200 bg-signal-50 p-4 text-xs text-amber-950">
+          <p className="font-semibold">
+            Cash-on-Delivery Order — Collect ₹{Number(collectCashInr || 0).toFixed(2)}
+          </p>
+          <p className="mt-1 text-amber-800">
+            Collect full cash from the receiver before handing over the parcel. Platform commission will be recorded in your cash ledger.
+          </p>
+          <label className="mt-3 flex items-center gap-2 font-medium">
+            <input
+              id="pod-cash-collected"
+              type="checkbox"
+              checked={cashCollectedConfirmed}
+              onChange={(e) => {
+                setCashCollectedConfirmed(e.target.checked);
+                setValidationError(null);
+              }}
+              className="h-4 w-4 rounded border-amber-400 text-brand-600 focus:ring-brand-500"
+            />
+            <span>
+              I have collected ₹{Number(collectCashInr || 0).toFixed(2)} in cash from the receiver
+            </span>
+          </label>
+        </div>
+      )}
 
       {/* Photo Capture / Upload */}
       <div className="space-y-2">

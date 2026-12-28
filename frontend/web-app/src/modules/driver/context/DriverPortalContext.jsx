@@ -22,7 +22,13 @@ export function DriverPortalProvider({ children }) {
   const [updatingServiceAreas, setUpdatingServiceAreas] = useState(false);
 
   const networkStatus = useNetworkStatus();
-  const locationState = useDriverLocationPermission();
+  const availabilityStatus =
+    profile?.availabilityStatus || DRIVER_AVAILABILITY.OFFLINE;
+  const locationState = useDriverLocationPermission({
+    trackLive:
+      availabilityStatus !== DRIVER_AVAILABILITY.OFFLINE &&
+      networkStatus.isOnline,
+  });
 
   const refreshProfile = useCallback(async () => {
     setLoading(true);
@@ -42,6 +48,21 @@ export function DriverPortalProvider({ children }) {
 
   useEffect(() => {
     refreshProfile();
+  }, [refreshProfile]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshProfile();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [refreshProfile]);
 
   const toggleAvailability = useCallback(
@@ -111,6 +132,7 @@ export function DriverPortalProvider({ children }) {
       locationPermission: locationState.permissionState,
       isLocationSupported: locationState.isSupported,
       isRequestingLocation: locationState.isRequesting,
+      lastLocationAt: locationState.lastLocationAt,
       locationError: locationState.error,
       requestLocationPermission: locationState.requestPermission,
       refreshProfile,
@@ -130,6 +152,7 @@ export function DriverPortalProvider({ children }) {
       locationState.permissionState,
       locationState.isSupported,
       locationState.isRequesting,
+      locationState.lastLocationAt,
       locationState.error,
       locationState.requestPermission,
       refreshProfile,

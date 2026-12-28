@@ -17,6 +17,7 @@ import {
   DriverLoadingState,
 } from '@/modules/driver/components/DriverStateFeedback';
 import {
+  maskBankAccountNumber,
   maskGovernmentId,
   normalizeAlphaNumeric,
   validateOnboardingForm,
@@ -77,6 +78,14 @@ const DOCUMENT_DEFINITIONS = [
     description: 'Emission certificate or EV exemption note for Bengaluru.',
     required: false,
     accept: 'image/jpeg,image/png,application/pdf',
+  },
+  {
+    type: 'bankProof',
+    title: 'Bank Passbook / Cancelled Cheque',
+    description: 'Shows account holder name, account number, and IFSC for weekly payouts.',
+    required: true,
+    accept: 'image/jpeg,image/png,application/pdf',
+    capture: 'environment',
   },
 ];
 
@@ -163,6 +172,11 @@ export function DriverOnboardingPage() {
     licenseNumber: '',
     licenseExpiryDate: '',
     licenseClass: 'MCWG',
+    bankAccountHolder: '',
+    bankName: '',
+    bankAccountNumber: '',
+    bankIfscCode: '',
+    bankUpiId: '',
     declarationAccepted: false,
   });
 
@@ -207,6 +221,23 @@ export function DriverOnboardingPage() {
         profile?.licenseExpiryDate ||
         prev.licenseExpiryDate,
       licenseClass: onboarding?.licenseClass || prev.licenseClass,
+      bankAccountHolder:
+        onboarding?.bankAccountHolder ||
+        profile?.bankDetails?.accountHolderName ||
+        profile?.fullName ||
+        prev.bankAccountHolder,
+      bankName:
+        onboarding?.bankName || profile?.bankDetails?.bankName || prev.bankName,
+      bankAccountNumber:
+        onboarding?.bankAccountMasked ||
+        profile?.bankDetails?.accountNumberMasked ||
+        prev.bankAccountNumber,
+      bankIfscCode:
+        onboarding?.bankIfscCode ||
+        profile?.bankDetails?.ifscCode ||
+        prev.bankIfscCode,
+      bankUpiId:
+        onboarding?.bankUpiId || profile?.bankDetails?.upiId || prev.bankUpiId,
     }));
   }, [onboarding, profile]);
 
@@ -271,6 +302,11 @@ export function DriverOnboardingPage() {
         licenseNumber: normalizeAlphaNumeric(formValues.licenseNumber),
         licenseExpiryDate: formValues.licenseExpiryDate,
         licenseClass: formValues.licenseClass,
+        bankAccountHolder: formValues.bankAccountHolder.trim(),
+        bankName: formValues.bankName.trim(),
+        bankAccountMasked: maskBankAccountNumber(formValues.bankAccountNumber),
+        bankIfscCode: normalizeAlphaNumeric(formValues.bankIfscCode),
+        bankUpiId: formValues.bankUpiId.trim(),
         declarationAccepted: formValues.declarationAccepted,
       });
 
@@ -436,11 +472,69 @@ export function DriverOnboardingPage() {
           </div>
         </section>
 
-        {/* Section C: Compliance Document Uploads */}
+        {/* Section C: Bank & Weekly Payout Details */}
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h3 className="font-display text-base font-bold text-slate-900">
+            3. Bank &amp; Weekly Payout Details
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Weekly driver settlements are transferred to this verified bank account. Account digits are masked after submission.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <TextInput
+              id="onb-bank-holder"
+              label="Account Holder Name"
+              value={formValues.bankAccountHolder}
+              onChange={handleFieldChange('bankAccountHolder')}
+              error={fieldErrors.bankAccountHolder}
+              placeholder="Karthik Gowda"
+              required
+            />
+            <TextInput
+              id="onb-bank-name"
+              label="Bank Name"
+              value={formValues.bankName}
+              onChange={handleFieldChange('bankName')}
+              error={fieldErrors.bankName}
+              placeholder="HDFC Bank"
+              required
+            />
+            <TextInput
+              id="onb-bank-account"
+              label="Bank Account Number"
+              value={formValues.bankAccountNumber}
+              onChange={handleFieldChange('bankAccountNumber')}
+              error={fieldErrors.bankAccountNumber}
+              placeholder="9–18 digit account number"
+              required
+            />
+            <TextInput
+              id="onb-bank-ifsc"
+              label="IFSC Code"
+              value={formValues.bankIfscCode}
+              onChange={handleFieldChange('bankIfscCode')}
+              error={fieldErrors.bankIfscCode}
+              placeholder="HDFC0001234"
+              required
+            />
+            <div className="sm:col-span-2">
+              <TextInput
+                id="onb-bank-upi"
+                label="UPI ID (Optional)"
+                value={formValues.bankUpiId}
+                onChange={handleFieldChange('bankUpiId')}
+                error={fieldErrors.bankUpiId}
+                placeholder="karthik.gowda@okhdfcbank"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Section D: Compliance Document Uploads */}
         <section className="space-y-4">
           <div>
             <h3 className="font-display text-base font-bold text-slate-900">
-              3. Compliance Documents
+              4. Compliance Documents
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               Uploaded files enter PENDING review. Only backend/admin workflows can mark documents APPROVED.

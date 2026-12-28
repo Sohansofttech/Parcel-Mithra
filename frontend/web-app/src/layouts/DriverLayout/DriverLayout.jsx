@@ -5,13 +5,14 @@ import {
   ClipboardList,
   FileCheck2,
   Home,
+  LifeBuoy,
   Navigation,
   User,
   Wallet,
 } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { DRIVER_ROUTES, ROUTES } from '@/constants/appConstants';
+import { DRIVER_AVAILABILITY, DRIVER_ROUTES, ROUTES } from '@/constants/appConstants';
 import {
   DriverPortalProvider,
   useDriverPortal,
@@ -19,6 +20,7 @@ import {
 import { AvailabilityStatusBadge } from '@/modules/driver/components/DriverStatusBadges';
 import {
   ConnectivityBanner,
+  DriverTrackingNoticeBanner,
   LocationDeniedBanner,
 } from '@/modules/driver/components/DriverStateFeedback';
 import { cn } from '@/utils/formatters';
@@ -32,6 +34,7 @@ const SIDEBAR_NAV_ITEMS = [
   { to: DRIVER_ROUTES.earnings, label: 'Earnings', icon: Wallet },
   { to: DRIVER_ROUTES.profile, label: 'Profile', icon: User },
   { to: DRIVER_ROUTES.notifications, label: 'Alerts', icon: Bell },
+  { to: DRIVER_ROUTES.support, label: 'Support', icon: LifeBuoy },
 ];
 
 const MOBILE_TAB_ITEMS = [
@@ -46,6 +49,7 @@ const MOBILE_SECONDARY_ITEMS = [
   { to: DRIVER_ROUTES.onboarding, label: 'Onboarding', icon: FileCheck2 },
   { to: DRIVER_ROUTES.vehicle, label: 'My Vehicle', icon: Bike },
   { to: DRIVER_ROUTES.notifications, label: 'Alerts', icon: Bell },
+  { to: DRIVER_ROUTES.support, label: 'Support', icon: LifeBuoy },
 ];
 
 function DriverShellContent() {
@@ -55,8 +59,13 @@ function DriverShellContent() {
     isOffline,
     locationPermission,
     isRequestingLocation,
+    lastLocationAt,
     requestLocationPermission,
   } = useDriverPortal();
+
+  const isTrackingActive =
+    availabilityStatus !== DRIVER_AVAILABILITY.OFFLINE &&
+    locationPermission === 'granted';
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
@@ -171,6 +180,11 @@ function DriverShellContent() {
             permissionState={locationPermission}
             onRequestPermission={requestLocationPermission}
             isRequesting={isRequestingLocation}
+          />
+          <DriverTrackingNoticeBanner
+            isTracking={isTrackingActive}
+            isOffline={isOffline}
+            lastLocationAt={lastLocationAt}
           />
           <Outlet />
         </main>

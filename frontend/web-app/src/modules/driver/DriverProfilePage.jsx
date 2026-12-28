@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, User } from 'lucide-react';
+import { Landmark, ShieldCheck, Star, User } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { TextInput } from '@/components/forms/TextInput';
+import { KYC_STATUS } from '@/constants/appConstants';
 import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
 import {
   AvailabilityStatusBadge,
@@ -11,6 +12,14 @@ import {
   DriverApiErrorBanner,
   DriverLoadingState,
 } from '@/modules/driver/components/DriverStateFeedback';
+import {
+  maskBankAccountNumber,
+  normalizeAlphaNumeric,
+  validateBankAccountNumber,
+  validateIfscCode,
+  validateUpiId,
+} from '@/modules/driver/utils/driverValidators';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import { formatErrorMessage } from '@/utils/formatters';
 
 const INDIAN_PHONE_REGEX = /^\+91[6-9]\d{9}$/;
@@ -75,6 +84,20 @@ export function DriverProfilePage() {
   const [saveError, setSaveError] = useState(null);
   const [saveSuccess, setSaveSuccess] = useState(null);
 
+  const [bankValues, setBankValues] = useState({
+    accountHolderName: '',
+    bankName: '',
+    accountNumber: '',
+    ifscCode: '',
+    upiId: '',
+  });
+  const [bankErrors, setBankErrors] = useState({});
+  const [savingBank, setSavingBank] = useState(false);
+  const [bankSaveError, setBankSaveError] = useState(null);
+  const [bankSaveSuccess, setBankSaveSuccess] = useState(null);
+
+  const [reviews, setReviews] = useState([]);
+
   useEffect(() => {
     if (profile) {
       setFormValues({
@@ -84,8 +107,33 @@ export function DriverProfilePage() {
         operatingCity: profile.operatingCity || 'Bengaluru',
         preferredLanguage: profile.preferredLanguage || 'English / Kannada',
       });
+      setBankValues({
+        accountHolderName:
+          profile.bankDetails?.accountHolderName || profile.fullName || '',
+        bankName: profile.bankDetails?.bankName || '',
+        accountNumber: profile.bankDetails?.accountNumberMasked || '',
+        ifscCode: profile.bankDetails?.ifscCode || '',
+        upiId: profile.bankDetails?.upiId || '',
+      });
     }
   }, [profile]);
+
+  useEffect(() => {
+    let active = true;
+    driverProfileService
+      .getDriverReviews()
+      .then((res) => {
+        if (active && Array.isArray(res?.data)) {
+          setReviews(res.data);
+        }
+      })
+      .catch(() => {
+        // Non-blocking reviews fetch
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (loading && !profile) {
     return <DriverLoadingState label="Loading driver profile…" />;
@@ -128,6 +176,58 @@ export function DriverProfilePage() {
       setSaveError(formatErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleBankChange = (field) => (event) => {
+    const value = event.target.value;
+    setBankValues((prev) => ({ ...prev, [field]: value }));
+    setBankErrors((prev) => ({ ...prev, [field]: undefined }));
+    setBankSaveError(null);
+    setBankSaveSuccess(null);
+  };
+
+  const handleBankSubmit = async (event) => {
+    event.preventDefault();
+    setBankSaveError(null);
+    setBankSaveSuccess(null);
+
+    const nextErrors = {};
+    if (!bankValues.accountHolderName.trim()) {
+      nextErrors.accountHolderName = 'Account holder name is required.';
+    }
+    if (!bankValues.bankName.trim()) {
+      nextErrors.bankName = 'Bank name is required.';
+    }
+    const acctErr = validateBankAccountNumber(bankValues.accountNumber);
+    if (acctErr) nextErrors.accountNumber = acctErr;
+    const ifscErr = validateIfscCode(bankValues.ifscCode);
+    if (ifscErr) nextErrors.ifscCode = ifscErr;
+    const upiErr = validateUpiId(bankValues.upiId);
+    if (upiErr) nextErrors.upiId = upiErr;
+
+    if (Object.keys(nextErrors).length > 0) {
+      setBankErrors(nextErrors);
+      return;
+    }
+
+    setSavingBank(true);
+    try {
+      await driverProfileService.updateBankDetails({
+        accountHolderName: bankValues.accountHolderName.trim(),
+        bankName: bankValues.bankName.trim(),
+        accountNumberMasked: maskBankAccountNumber(bankValues.accountNumber),
+        ifscCode: normalizeAlphaNumeric(bankValues.ifscCode),
+        upiId: bankValues.upiId.trim(),
+      });
+      await refreshProfile();
+      setBankSaveSuccess(
+        'Bank payout details updated and queued for verification.'
+      );
+    } catch (err) {
+      setBankSaveError(formatErrorMessage(err));
+    } finally {
+      setSavingBank(false);
     }
   };
 
@@ -306,6 +406,136 @@ export function DriverProfilePage() {
             </div>
           </dl>
         </aside>
+      </div>
+
+      {/* Bank & Weekly Payout Details + Customer Reviews */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <form
+          onSubmit={handleBankSubmit}
+          noValidate
+          className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-brand-600" />
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Bank &amp; Weekly Payout Details
+              </h3>
+            </div>
+            <KycStatusBadge
+              status={
+                profile?.bankDetails?.verificationStatus ||
+                KYC_STATUS.NOT_SUBMITTED
+              }
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextInput
+              id="bank-holder-name"
+              label="Account Holder Name"
+              value={bankValues.accountHolderName}
+              onChange={handleBankChange('accountHolderName')}
+              error={bankErrors.accountHolderName}
+              required
+            />
+            <TextInput
+              id="bank-name"
+              label="Bank Name"
+              value={bankValues.bankName}
+              onChange={handleBankChange('bankName')}
+              error={bankErrors.bankName}
+              required
+            />
+            <TextInput
+              id="bank-account-number"
+              label="Account Number"
+              value={bankValues.accountNumber}
+              onChange={handleBankChange('accountNumber')}
+              error={bankErrors.accountNumber}
+              helperText="Masked automatically after saving"
+              required
+            />
+            <TextInput
+              id="bank-ifsc-code"
+              label="IFSC Code"
+              value={bankValues.ifscCode}
+              onChange={handleBankChange('ifscCode')}
+              error={bankErrors.ifscCode}
+              placeholder="HDFC0001234"
+              required
+            />
+            <div className="sm:col-span-2">
+              <TextInput
+                id="bank-upi-id"
+                label="UPI ID (Optional)"
+                value={bankValues.upiId}
+                onChange={handleBankChange('upiId')}
+                error={bankErrors.upiId}
+                placeholder="karthik.gowda@okhdfcbank"
+              />
+            </div>
+          </div>
+
+          {bankSaveError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+            >
+              {bankSaveError}
+            </div>
+          )}
+
+          {bankSaveSuccess && (
+            <div
+              role="status"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800"
+            >
+              {bankSaveSuccess}
+            </div>
+          )}
+
+          <div className="flex justify-end pt-1">
+            <Button type="submit" disabled={savingBank || isOffline}>
+              {savingBank ? 'Saving Bank Details…' : 'Save Bank Details'}
+            </Button>
+          </div>
+        </form>
+
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Star className="h-4 w-4 text-signal-500" />
+            <h3 className="font-display text-base font-bold text-slate-900">
+              Customer Ratings
+            </h3>
+          </div>
+          {reviews.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              Customer delivery ratings and comments will appear here.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {reviews.map((review) => (
+                <li
+                  key={review.id}
+                  className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-700">
+                      {review.bookingNumber}
+                    </span>
+                    <span className="font-semibold text-signal-600">
+                      {review.rating} ★
+                    </span>
+                  </div>
+                  {review.comment && (
+                    <p className="mt-1.5 text-slate-600">{review.comment}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   );

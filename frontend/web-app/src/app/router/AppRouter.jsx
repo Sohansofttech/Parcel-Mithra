@@ -25,6 +25,7 @@ import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
 import { DriverActiveTripPage } from '@/modules/driver/DriverActiveTripPage';
 import { DriverEarningsPage } from '@/modules/driver/DriverEarningsPage';
 import { DriverNotificationsPage } from '@/modules/driver/DriverNotificationsPage';
+import { DriverSupportPage } from '@/modules/driver/DriverSupportPage';
 import { AdminHomePage } from '@/modules/admin/AdminHomePage';
 import { AdminCustomersPage } from '@/modules/admin/AdminCustomersPage';
 import { AdminDriversPage } from '@/modules/admin/AdminDriversPage';
@@ -142,6 +143,7 @@ export function AppRouter() {
           <Route path="vehicle" element={<DriverVehiclePage />} />
           <Route path="earnings" element={<DriverEarningsPage />} />
           <Route path="notifications" element={<DriverNotificationsPage />} />
+          <Route path="support" element={<DriverSupportPage />} />
         </Route>
 
         {/* Super Admin Portal (canonical /super-admin/* routes) */}

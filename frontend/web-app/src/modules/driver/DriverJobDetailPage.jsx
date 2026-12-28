@@ -38,6 +38,7 @@ const inrFormatter = new Intl.NumberFormat('en-IN', {
 export function DriverJobDetailPage() {
   const { jobId } = useParams();
   const {
+    profile,
     availabilityStatus,
     kycStatus,
     isOffline,
@@ -147,13 +148,16 @@ export function DriverJobDetailPage() {
   }
 
   const isAvailable = offer.offerStatus === 'AVAILABLE';
+  const isCod = offer.paymentMethod === 'CASH_ON_DELIVERY';
   const blockReason = getOfferAcceptBlockReason({
     offerStatus: offer.offerStatus,
+    paymentMethod: offer.paymentMethod,
     availabilityStatus,
     kycStatus,
     isOffline,
     hasActiveTrip:
       hasActiveTrip || availabilityStatus === DRIVER_AVAILABILITY.ON_TRIP,
+    cashJobsBlocked: Boolean(profile?.cashJobsBlocked),
   });
 
   const acceptDisabled = Boolean(blockReason) || accepting || declining;
@@ -185,6 +189,11 @@ export function DriverJobDetailPage() {
               </span>
               <StatusBadge tone="info">{offer.offerStatus}</StatusBadge>
               <StatusBadge tone="neutral">TWO_WHEELER</StatusBadge>
+              <StatusBadge tone={isCod ? 'warning' : 'success'}>
+                {isCod
+                  ? `Cash on Delivery · Collect ${inrFormatter.format(offer.collectCashInr || offer.estimatedFareInr || 0)}`
+                  : 'Paid Online'}
+              </StatusBadge>
             </div>
             <h2 className="mt-2 font-display text-2xl font-bold text-slate-900">
               {offer.pickupArea} → {offer.dropArea}

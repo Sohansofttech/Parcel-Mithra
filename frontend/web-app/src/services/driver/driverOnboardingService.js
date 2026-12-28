@@ -45,6 +45,11 @@ export async function submitOnboarding(payload, options = {}) {
     licenseNumber: payload?.licenseNumber?.trim(),
     licenseExpiryDate: payload?.licenseExpiryDate,
     licenseClass: payload?.licenseClass || 'MCWG',
+    bankAccountHolder: payload?.bankAccountHolder?.trim(),
+    bankName: payload?.bankName?.trim(),
+    bankAccountMasked: payload?.bankAccountMasked?.trim(),
+    bankIfscCode: payload?.bankIfscCode?.trim()?.toUpperCase(),
+    bankUpiId: payload?.bankUpiId?.trim() || '',
     declarationAccepted: Boolean(payload?.declarationAccepted),
   };
 
@@ -70,6 +75,16 @@ export async function submitOnboarding(payload, options = {}) {
         licenseNumber: safePayload.licenseNumber || store.profile.licenseNumber,
         licenseExpiryDate:
           safePayload.licenseExpiryDate || store.profile.licenseExpiryDate,
+        bankDetails: safePayload.bankIfscCode
+          ? {
+              accountHolderName: safePayload.bankAccountHolder,
+              bankName: safePayload.bankName,
+              accountNumberMasked: safePayload.bankAccountMasked,
+              ifscCode: safePayload.bankIfscCode,
+              upiId: safePayload.bankUpiId,
+              verificationStatus: KYC_STATUS.PENDING,
+            }
+          : store.profile.bankDetails,
       };
       return store.onboarding;
     },

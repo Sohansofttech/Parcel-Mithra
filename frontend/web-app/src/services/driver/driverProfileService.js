@@ -121,3 +121,46 @@ export async function markNotificationRead(notificationId, options = {}) {
     },
   });
 }
+
+export async function updateBankDetails(payload, options = {}) {
+  const safePayload = {
+    accountHolderName: payload?.accountHolderName?.trim(),
+    bankName: payload?.bankName?.trim(),
+    accountNumberMasked: payload?.accountNumberMasked?.trim(),
+    ifscCode: payload?.ifscCode?.trim()?.toUpperCase(),
+    upiId: payload?.upiId?.trim() || '',
+  };
+
+  return runDriverService({
+    env: options.env,
+    liveRequest: () => apiClient.put('/drivers/bank-details', safePayload),
+    sampleResolver: (store) => {
+      const updatedBank = {
+        ...store.profile.bankDetails,
+        ...safePayload,
+        verificationStatus: KYC_STATUS.PENDING,
+      };
+      store.profile = {
+        ...store.profile,
+        bankDetails: updatedBank,
+      };
+      store.onboarding = {
+        ...store.onboarding,
+        bankAccountHolder: updatedBank.accountHolderName,
+        bankName: updatedBank.bankName,
+        bankAccountMasked: updatedBank.accountNumberMasked,
+        bankIfscCode: updatedBank.ifscCode,
+        bankUpiId: updatedBank.upiId,
+      };
+      return store.profile;
+    },
+  });
+}
+
+export async function getDriverReviews(options = {}) {
+  return runDriverService({
+    env: options.env,
+    liveRequest: () => apiClient.get('/drivers/reviews'),
+    sampleResolver: (store) => store.reviews || [],
+  });
+}

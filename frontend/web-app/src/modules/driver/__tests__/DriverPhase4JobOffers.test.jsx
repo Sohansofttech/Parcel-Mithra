@@ -172,7 +172,7 @@ describe('Driver Phase 4 — Job Offers, Details, Accept/Decline & Expiry', () =
       screen.getByText(/Estimated Payout Breakdown/i)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Handle upright; call recipient on arrival/i)
+      screen.getByText(/Handle upright; collect ₹148 cash at handover/i)
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Accept Job/i }));

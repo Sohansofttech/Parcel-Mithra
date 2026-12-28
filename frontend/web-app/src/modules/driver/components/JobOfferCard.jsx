@@ -31,10 +31,12 @@ const OFFER_STATUS_TONE = {
 
 export function getOfferAcceptBlockReason({
   offerStatus,
+  paymentMethod,
   availabilityStatus,
   kycStatus,
   isOffline,
   hasActiveTrip,
+  cashJobsBlocked = false,
 }) {
   if (isOffline) {
     return 'You are offline. Reconnect to respond to job offers.';
@@ -57,6 +59,9 @@ export function getOfferAcceptBlockReason({
   if (availabilityStatus === DRIVER_AVAILABILITY.OFFLINE) {
     return 'Go ONLINE to accept delivery offers.';
   }
+  if (paymentMethod === 'CASH_ON_DELIVERY' && cashJobsBlocked) {
+    return 'Cash-on-delivery jobs are paused until your unpaid cash commission is settled.';
+  }
   return null;
 }
 
@@ -66,6 +71,7 @@ export function JobOfferCard({
   kycStatus,
   isOffline = false,
   hasActiveTrip = false,
+  cashJobsBlocked = false,
   accepting = false,
   declining = false,
   onAccept,
@@ -73,12 +79,15 @@ export function JobOfferCard({
   onExpire,
 }) {
   const isAvailable = offer.offerStatus === 'AVAILABLE';
+  const isCod = offer.paymentMethod === 'CASH_ON_DELIVERY';
   const blockReason = getOfferAcceptBlockReason({
     offerStatus: offer.offerStatus,
+    paymentMethod: offer.paymentMethod,
     availabilityStatus,
     kycStatus,
     isOffline,
     hasActiveTrip,
+    cashJobsBlocked,
   });
 
   const acceptDisabled = Boolean(blockReason) || accepting || declining;
@@ -98,6 +107,11 @@ export function JobOfferCard({
               {offer.offerStatus}
             </StatusBadge>
             <StatusBadge tone="neutral">TWO_WHEELER</StatusBadge>
+            <StatusBadge tone={isCod ? 'warning' : 'success'}>
+              {isCod
+                ? `COD · Collect ${inrFormatter.format(offer.collectCashInr || offer.estimatedFareInr || 0)}`
+                : 'Paid Online'}
+            </StatusBadge>
           </div>
           <p className="font-display text-lg font-bold text-slate-900 tabular-nums">
             {inrFormatter.format(offer.estimatedPayoutInr || 0)}

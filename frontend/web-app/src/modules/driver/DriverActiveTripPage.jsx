@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   ExternalLink,
+  LifeBuoy,
   MapPin,
   Navigation,
   Package,
@@ -53,6 +54,7 @@ export function DriverActiveTripPage() {
 
   const [transitioning, setTransitioning] = useState(false);
   const [actionError, setActionError] = useState(null);
+  const [pickupCode, setPickupCode] = useState('');
 
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -77,14 +79,28 @@ export function DriverActiveTripPage() {
 
   const handleAdvanceStatus = async (nextStatus) => {
     if (!trip) return;
-    setTransitioning(true);
     setActionError(null);
+
+    if (nextStatus === BOOKING_STATUS.LOADING && !/^\d{4,6}$/.test(pickupCode.trim())) {
+      setActionError('Enter the 4 to 6 digit Pickup Code from the sender before picking up.');
+      return;
+    }
+
+    setTransitioning(true);
     try {
+      const metadata =
+        nextStatus === BOOKING_STATUS.LOADING
+          ? { pickupCode: pickupCode.trim() }
+          : {};
       const response = await driverJobService.transitionTripStatus(
         trip.id,
-        nextStatus
+        nextStatus,
+        metadata
       );
       setTrip(response.data);
+      if (nextStatus === BOOKING_STATUS.LOADING) {
+        setPickupCode('');
+      }
     } catch (err) {
       setActionError(formatErrorMessage(err));
     } finally {
@@ -220,6 +236,17 @@ export function DriverActiveTripPage() {
               </span>
               <StatusBadge tone="info">{trip.status}</StatusBadge>
               <StatusBadge tone="neutral">TWO_WHEELER</StatusBadge>
+              <StatusBadge
+                tone={
+                  trip.paymentMethod === 'CASH_ON_DELIVERY'
+                    ? 'warning'
+                    : 'success'
+                }
+              >
+                {trip.paymentMethod === 'CASH_ON_DELIVERY'
+                  ? `Cash on Delivery · Collect ${inrFormatter.format(trip.collectCashInr || trip.estimatedFareInr || 0)}`
+                  : 'Paid Online'}
+              </StatusBadge>
             </div>
             <h2 className="mt-2 font-display text-2xl font-bold text-slate-900">
               Active Two-Wheeler Trip
@@ -254,29 +281,72 @@ export function DriverActiveTripPage() {
 
         {/* Primary Action (only when backend allows non-POD forward step) */}
         {nextTransition && !nextTransition.requiresPod && (
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <Button
-              type="button"
-              disabled={transitioning || isOffline}
-              onClick={() => handleAdvanceStatus(nextTransition.nextStatus)}
-            >
-              {transitioning ? 'Updating Stage…' : nextTransition.label}
-              <ArrowRight className="h-4 w-4" />
-            </Button>
+          <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+            {nextTransition.nextStatus === BOOKING_STATUS.LOADING && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3.5">
+                <label
+                  htmlFor="trip-pickup-code"
+                  className="block text-xs font-semibold text-brand-900"
+                >
+                  Sender Pickup Code (OTP)
+                </label>
+                <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                  <input
+                    id="trip-pickup-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pickupCode}
+                    onChange={(e) => {
+                      setPickupCode(e.target.value);
+                      setActionError(null);
+                    }}
+                    placeholder="Enter 4-digit pickup OTP"
+                    className="w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tracking-widest text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  />
+                  {import.meta.env.DEV && trip.pickupOtpHint && (
+                    <span className="text-xs text-slate-600">
+                      Dev preview OTP: <strong className="font-mono">{trip.pickupOtpHint}</strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
 
-            {cancellable && !showCancelForm && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
                 disabled={transitioning || isOffline}
-                onClick={() => setShowCancelForm(true)}
-                className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                onClick={() => handleAdvanceStatus(nextTransition.nextStatus)}
               >
-                <XCircle className="h-4 w-4" />
-                Cancel Trip
+                {transitioning ? 'Updating Stage…' : nextTransition.label}
+                <ArrowRight className="h-4 w-4" />
               </Button>
-            )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`${DRIVER_ROUTES.support}?booking=${encodeURIComponent(trip.bookingNumber)}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <LifeBuoy className="h-3.5 w-3.5 text-brand-600" />
+                  Report Issue / Return
+                </Link>
+
+                {cancellable && !showCancelForm && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={transitioning || isOffline}
+                    onClick={() => setShowCancelForm(true)}
+                    className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    Cancel Trip
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -391,6 +461,8 @@ export function DriverActiveTripPage() {
       {nextTransition?.requiresPod && (
         <ProofOfDeliveryForm
           defaultRecipientName={dropStop?.contactName || ''}
+          paymentMethod={trip.paymentMethod}
+          collectCashInr={trip.collectCashInr}
           isOffline={isOffline}
           onSubmitPod={handleSubmitPod}
         />

@@ -1,4 +1,4 @@
-import { IndianRupee, Percent, Sparkles, Wallet } from 'lucide-react';
+import { Banknote, IndianRupee, Percent, Sparkles, Wallet } from 'lucide-react';
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -24,10 +24,13 @@ export function EarningsSummaryCards({ summary }) {
     netEarningsInr: 0,
     settledInr: 0,
     pendingSettlementInr: 0,
+    cashDueInr: 0,
+    cashDueLimitInr: 1500,
+    cashJobsBlocked: false,
   };
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500">
           <span>Gross Trip Payouts</span>
@@ -72,7 +75,7 @@ export function EarningsSummaryCards({ summary }) {
         <p className="mt-1 text-[11px] text-brand-700">Synced with driver_earnings</p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-2 xl:col-span-1">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="text-xs font-medium text-slate-500">Settlement Split</p>
         <div className="mt-2 space-y-1 text-xs">
           <div className="flex items-center justify-between gap-2">
@@ -88,6 +91,21 @@ export function EarningsSummaryCards({ summary }) {
             </span>
           </div>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-amber-200 bg-signal-50/60 p-4 shadow-sm">
+        <div className="flex items-center justify-between text-xs font-medium text-amber-900">
+          <span>Cash Commission Due</span>
+          <Banknote className="h-4 w-4 text-signal-600" />
+        </div>
+        <p className="mt-2 font-display text-xl font-bold text-amber-950 tabular-nums">
+          {formatInr(data.cashDueInr)}
+        </p>
+        <p className="mt-1 text-[11px] text-amber-800">
+          {data.cashJobsBlocked
+            ? 'COD paused — limit reached'
+            : `Limit: ${formatInr(data.cashDueLimitInr || 1500)}`}
+        </p>
       </div>
     </div>
   );

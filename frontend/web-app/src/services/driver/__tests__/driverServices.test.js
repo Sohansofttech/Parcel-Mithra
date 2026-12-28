@@ -131,7 +131,17 @@ describe('driverMockData & sample mode guardrails', () => {
 
     await driverJobService.transitionTripStatus(tripId, 'HEADING_TO_PICKUP', {}, { env: { DEV: true } });
     await driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.DRIVER_ARRIVED_PICKUP, {}, { env: { DEV: true } });
-    await driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.LOADING, {}, { env: { DEV: true } });
+
+    await expect(
+      driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.LOADING, {}, { env: { DEV: true } })
+    ).rejects.toThrow(/Pickup Code/i);
+
+    await driverJobService.transitionTripStatus(
+      tripId,
+      BOOKING_STATUS.LOADING,
+      { pickupCode: '4821' },
+      { env: { DEV: true } }
+    );
     await driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.IN_TRANSIT, {}, { env: { DEV: true } });
 
     await expect(
@@ -147,6 +157,7 @@ describe('driverMockData & sample mode guardrails', () => {
       {
         recipientName: 'Priya Deshmukh',
         handoverReference: 'POD-8841-9910',
+        cashCollectedConfirmed: true,
         signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
       },
       { env: { DEV: true } }

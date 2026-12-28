@@ -1,4 +1,4 @@
-import { AlertCircle, MapPinOff, RefreshCw, WifiOff } from 'lucide-react';
+import { AlertCircle, MapPinOff, Radio, RefreshCw, WifiOff } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { cn, formatErrorMessage } from '@/utils/formatters';
@@ -150,6 +150,65 @@ export function DriverStateFeedback({
       />
       <DriverApiErrorBanner error={error} onRetry={onRetry} />
       {loading && <DriverLoadingState label={loadingLabel} />}
+    </div>
+  );
+}
+
+export function DriverTrackingNoticeBanner({
+  isTracking = false,
+  isOffline = false,
+  lastLocationAt = null,
+  className = '',
+}) {
+  if (!isTracking) {
+    return null;
+  }
+
+  const formattedTime = lastLocationAt
+    ? new Date(lastLocationAt).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs',
+        isOffline
+          ? 'border-amber-300 bg-signal-50 text-amber-950'
+          : 'border-emerald-200 bg-emerald-50 text-emerald-950',
+        className
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <Radio
+          className={cn(
+            'h-4 w-4 shrink-0',
+            isOffline ? 'text-signal-600' : 'text-emerald-600'
+          )}
+        />
+        <span>
+          {isOffline ? (
+            <>
+              <strong>Tracking paused (offline)</strong> —{' '}
+              {formattedTime
+                ? `Last known GPS sync at ${formattedTime}. Reconnecting…`
+                : 'Waiting for internet to reconnect…'}
+            </>
+          ) : (
+            <>
+              <strong>Tracking is on</strong> — Location sharing is active while on duty.
+              {formattedTime
+                ? ` Last GPS sync: ${formattedTime}.`
+                : ' Waiting for device GPS fix…'}
+            </>
+          )}
+        </span>
+      </div>
     </div>
   );
 }

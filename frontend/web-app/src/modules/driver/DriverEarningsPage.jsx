@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Wallet } from 'lucide-react';
+import { Landmark, Wallet } from 'lucide-react';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { DRIVER_ROUTES, EARNING_ENTRY_TYPE } from '@/constants/appConstants';
 import {
   EarningsSummaryCards,
+  formatInr,
   formatSignedInr,
 } from '@/modules/driver/components/EarningsSummaryCards';
 import { TripHistoryList } from '@/modules/driver/components/TripHistoryList';
@@ -50,6 +51,7 @@ export function DriverEarningsPage() {
   const [summary, setSummary] = useState(null);
   const [ledger, setLedger] = useState([]);
   const [tripHistory, setTripHistory] = useState([]);
+  const [payouts, setPayouts] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -58,15 +60,17 @@ export function DriverEarningsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [summaryRes, ledgerRes, historyRes] = await Promise.all([
+      const [summaryRes, ledgerRes, historyRes, payoutsRes] = await Promise.all([
         driverEarningsService.getEarningsSummary({ period }),
         driverEarningsService.listEarningsLedger({ period }),
         driverJobService.getTripHistory(),
+        driverEarningsService.listPayouts(),
       ]);
 
       setSummary(summaryRes.data);
       setLedger(Array.isArray(ledgerRes.data) ? ledgerRes.data : []);
       setTripHistory(Array.isArray(historyRes.data) ? historyRes.data : []);
+      setPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
     } catch (err) {
       setError(err);
     } finally {
@@ -134,6 +138,7 @@ export function DriverEarningsPage() {
             {[
               { key: 'LEDGER', label: `Earnings Ledger (${ledger.length})` },
               { key: 'HISTORY', label: `Trip History (${tripHistory.length})` },
+              { key: 'PAYOUTS', label: `Bank Payouts (${payouts.length})` },
             ].map((tab) => (
               <button
                 key={tab.key}
@@ -275,8 +280,45 @@ export function DriverEarningsPage() {
                 </ul>
               </>
             )
-          ) : (
+          ) : activeTab === 'HISTORY' ? (
             <TripHistoryList trips={tripHistory} />
+          ) : payouts.length === 0 ? (
+            <EmptyState
+              icon={Landmark}
+              title="No bank payouts yet"
+              description="Weekly bank transfers to your verified account will appear here once settled."
+            />
+          ) : (
+            <ul className="space-y-3">
+              {payouts.map((payout) => (
+                <li
+                  key={payout.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-slate-800">
+                        {payout.referenceNumber}
+                      </span>
+                      <StatusBadge
+                        tone={payout.status === 'PROCESSED' ? 'success' : 'warning'}
+                      >
+                        {payout.status}
+                      </StatusBadge>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Bank: {payout.bankAccountMasked} ({payout.ifscCode})
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Settled: {formatDateTime(payout.settledAt || payout.initiatedAt)}
+                    </p>
+                  </div>
+                  <span className="font-display text-lg font-bold text-emerald-700 tabular-nums">
+                    {formatInr(payout.amountInr)}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}

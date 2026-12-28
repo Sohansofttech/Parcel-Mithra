@@ -104,6 +104,14 @@ export async function acceptJob(jobId, options = {}) {
       if (offer.offerStatus !== 'AVAILABLE') {
         throw new Error(`Offer is no longer available (${offer.offerStatus}).`);
       }
+      if (
+        offer.paymentMethod === 'CASH_ON_DELIVERY' &&
+        store.profile.cashJobsBlocked
+      ) {
+        throw new Error(
+          'Cash-on-delivery orders are paused until unpaid cash commission is settled.'
+        );
+      }
 
       const nowIso = new Date().toISOString();
       offer.offerStatus = 'ACCEPTED';
@@ -122,6 +130,10 @@ export async function acceptJob(jobId, options = {}) {
         estimatedDurationMin: offer.estimatedDurationMin,
         estimatedFareInr: offer.estimatedFareInr,
         driverPayoutInr: offer.estimatedPayoutInr,
+        paymentMethod: offer.paymentMethod || 'RAZORPAY_UPI',
+        collectCashInr: Number(offer.collectCashInr) || 0,
+        pickupOtpHint: offer.pickupOtpHint || '4821',
+        deliveryOtpHint: offer.deliveryOtpHint || '9012',
         currency: offer.currency,
         startedAt: nowIso,
         stageTimestamps: {
@@ -198,6 +210,18 @@ export async function transitionTripStatus(
         );
       }
 
+      if (nextStatus === BOOKING_STATUS.LOADING) {
+        const enteredCode = String(metadata?.pickupCode || '').trim();
+        if (!/^\d{4,6}$/.test(enteredCode)) {
+          throw new Error('Enter the 4 to 6 digit Pickup Code from the sender.');
+        }
+        if (trip.pickupOtpHint && enteredCode !== trip.pickupOtpHint) {
+          throw new Error(
+            `Pickup Code does not match sender OTP (sample hint: ${trip.pickupOtpHint}).`
+          );
+        }
+      }
+
       const nowIso = new Date().toISOString();
       trip.status = nextStatus;
       trip.allowedTransitions = SAMPLE_TRANSITIONS[nextStatus] || [];
@@ -205,6 +229,9 @@ export async function transitionTripStatus(
         ...trip.stageTimestamps,
         [nextStatus]: nowIso,
       };
+      if (nextStatus === BOOKING_STATUS.LOADING) {
+        trip.pickupCodeVerifiedAt = nowIso;
+      }
 
       if (nextStatus === BOOKING_STATUS.CANCELLED_BY_DRIVER) {
         store.tripHistory.unshift({
@@ -266,6 +293,15 @@ export async function submitProofOfDelivery(
         throw new Error(`Active trip not found: ${tripId}`);
       }
 
+      if (
+        trip.paymentMethod === 'CASH_ON_DELIVERY' &&
+        !podPayload?.cashCollectedConfirmed
+      ) {
+        throw new Error(
+          `Confirm collecting ₹${trip.collectCashInr} cash before completing this Cash-on-Delivery order.`
+        );
+      }
+
       const nowIso = new Date().toISOString();
       const podRecord = {
         recipientName: recipientName || 'Recipient',
@@ -277,6 +313,11 @@ export async function submitProofOfDelivery(
         signaturePath: hasSignature
           ? `pod/${store.profile.id}/${trip.id}/signature.png`
           : null,
+        cashCollectedConfirmed: Boolean(podPayload?.cashCollectedConfirmed),
+        cashCollectedInr:
+          trip.paymentMethod === 'CASH_ON_DELIVERY'
+            ? Number(trip.collectCashInr) || 0
+            : 0,
         deliveredAt: nowIso,
       };
 
@@ -293,38 +334,65 @@ export async function submitProofOfDelivery(
         estimatedDistanceKm: trip.estimatedDistanceKm,
         finalFareInr: trip.estimatedFareInr,
         driverPayoutInr: trip.driverPayoutInr,
+        paymentMethod: trip.paymentMethod || 'RAZORPAY_UPI',
+        collectCashInr: Number(trip.collectCashInr) || 0,
         currency: trip.currency,
         completedAt: nowIso,
         pod: podRecord,
       };
 
       store.tripHistory.unshift(completedTrip);
-      store.earningsLedger.unshift(
-        {
-          id: `earn-payout-${Date.now()}`,
-          driverId: store.profile.id,
-          bookingId: trip.id,
-          bookingNumber: trip.bookingNumber,
-          entryType: EARNING_ENTRY_TYPE.TRIP_PAYOUT,
-          amountInr: trip.estimatedFareInr,
-          currency: 'INR',
-          description: `Trip fare credit — ${trip.bookingNumber}`,
-          settledAt: null,
-          createdAt: nowIso,
-        },
-        {
-          id: `earn-comm-${Date.now() + 1}`,
+      const commissionAmount = Number(
+        (trip.estimatedFareInr - trip.driverPayoutInr).toFixed(2)
+      );
+
+      if (trip.paymentMethod === 'CASH_ON_DELIVERY') {
+        store.earningsLedger.unshift({
+          id: `earn-cod-comm-${Date.now()}`,
           driverId: store.profile.id,
           bookingId: trip.id,
           bookingNumber: trip.bookingNumber,
           entryType: EARNING_ENTRY_TYPE.PLATFORM_COMMISSION,
-          amountInr: Number((-(trip.estimatedFareInr - trip.driverPayoutInr)).toFixed(2)),
+          amountInr: -commissionAmount,
           currency: 'INR',
-          description: `Platform commission — ${trip.bookingNumber}`,
+          description: `COD commission owed (cash collected ₹${trip.collectCashInr}) — ${trip.bookingNumber}`,
           settledAt: null,
           createdAt: nowIso,
-        }
-      );
+        });
+        const nextDue = Number(
+          ((store.profile.cashDueInr || 0) + commissionAmount).toFixed(2)
+        );
+        store.profile.cashDueInr = nextDue;
+        store.profile.cashJobsBlocked =
+          nextDue >= (store.profile.cashDueLimitInr || 1500);
+      } else {
+        store.earningsLedger.unshift(
+          {
+            id: `earn-payout-${Date.now()}`,
+            driverId: store.profile.id,
+            bookingId: trip.id,
+            bookingNumber: trip.bookingNumber,
+            entryType: EARNING_ENTRY_TYPE.TRIP_PAYOUT,
+            amountInr: trip.estimatedFareInr,
+            currency: 'INR',
+            description: `Trip fare credit — ${trip.bookingNumber}`,
+            settledAt: null,
+            createdAt: nowIso,
+          },
+          {
+            id: `earn-comm-${Date.now() + 1}`,
+            driverId: store.profile.id,
+            bookingId: trip.id,
+            bookingNumber: trip.bookingNumber,
+            entryType: EARNING_ENTRY_TYPE.PLATFORM_COMMISSION,
+            amountInr: -commissionAmount,
+            currency: 'INR',
+            description: `Platform commission — ${trip.bookingNumber}`,
+            settledAt: null,
+            createdAt: nowIso,
+          }
+        );
+      }
 
       store.activeTrip = null;
       store.profile.availabilityStatus = DRIVER_AVAILABILITY.ONLINE;

@@ -15,6 +15,11 @@ export const PAN_REGEX = /^[A-Z]{5}\d{4}[A-Z]$/;
 export const PAN_MASKED_REGEX = /^X{5}\d{4}[A-Z]$/i;
 export const VOTER_ID_REGEX = /^[A-Z]{3}\d{7}$/;
 export const DRIVING_LICENSE_REGEX = /^[A-Z]{2}\d{2}[A-Z0-9]{9,13}$/;
+export const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+export const BANK_ACCOUNT_REGEX = /^\d{9,18}$/;
+export const MASKED_BANK_ACCOUNT_REGEX = /^X{4,14}\d{4}$/i;
+export const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/;
+export const OTP_CODE_REGEX = /^\d{4,6}$/;
 
 export function normalizeAlphaNumeric(value = '') {
   return String(value).replace(/[\s-]+/g, '').toUpperCase().trim();
@@ -198,6 +203,65 @@ export function getDocumentFileError(file) {
   return null;
 }
 
+export function validateIfscCode(value) {
+  const normalized = normalizeAlphaNumeric(value);
+  if (!normalized) {
+    return 'IFSC code is required for weekly bank payouts.';
+  }
+  if (!IFSC_REGEX.test(normalized)) {
+    return 'Enter a valid 11-character IFSC code (e.g. HDFC0001234).';
+  }
+  return null;
+}
+
+export function validateBankAccountNumber(value) {
+  const compact = String(value || '').replace(/\s+/g, '');
+  if (!compact) {
+    return 'Bank account number is required.';
+  }
+  if (
+    !BANK_ACCOUNT_REGEX.test(compact) &&
+    !MASKED_BANK_ACCOUNT_REGEX.test(compact)
+  ) {
+    return 'Enter a valid 9 to 18 digit bank account number.';
+  }
+  return null;
+}
+
+export function maskBankAccountNumber(value) {
+  const compact = String(value || '').replace(/\s+/g, '');
+  if (!compact) return '';
+  if (MASKED_BANK_ACCOUNT_REGEX.test(compact)) {
+    return compact.toUpperCase();
+  }
+  if (compact.length >= 4) {
+    return `${'X'.repeat(Math.max(4, compact.length - 4))}${compact.slice(-4)}`;
+  }
+  return compact;
+}
+
+export function validateUpiId(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!UPI_ID_REGEX.test(trimmed)) {
+    return 'Enter a valid UPI ID (e.g. karthik@okhdfcbank).';
+  }
+  return null;
+}
+
+export function validateOtpCode(value, label = 'Verification code') {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) {
+    return `${label} is required.`;
+  }
+  if (!OTP_CODE_REGEX.test(trimmed)) {
+    return `${label} must be a 4 to 6 digit numeric code.`;
+  }
+  return null;
+}
+
 export function validateOnboardingForm(values, documents = {}, referenceDate = new Date()) {
   const errors = {};
 
@@ -233,6 +297,23 @@ export function validateOnboardingForm(values, documents = {}, referenceDate = n
   if (values.licenseClass !== 'MCWG' && values.licenseClass !== 'MCWOG') {
     errors.licenseClass = 'Select a valid two-wheeler licence class (MCWG or MCWOG).';
   }
+
+  if (!String(values.bankAccountHolder || '').trim()) {
+    errors.bankAccountHolder = 'Account holder name is required for bank payouts.';
+  }
+
+  if (!String(values.bankName || '').trim()) {
+    errors.bankName = 'Bank name is required.';
+  }
+
+  const accountErr = validateBankAccountNumber(values.bankAccountNumber);
+  if (accountErr) errors.bankAccountNumber = accountErr;
+
+  const ifscErr = validateIfscCode(values.bankIfscCode);
+  if (ifscErr) errors.bankIfscCode = ifscErr;
+
+  const upiErr = validateUpiId(values.bankUpiId);
+  if (upiErr) errors.bankUpiId = upiErr;
 
   const missingRequiredDocs = Object.values(documents)
     .filter((doc) => doc.required && doc.status === 'NOT_SUBMITTED')

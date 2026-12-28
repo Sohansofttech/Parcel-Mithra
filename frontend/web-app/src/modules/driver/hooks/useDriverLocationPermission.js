@@ -6,12 +6,13 @@ function isGeolocationSupported() {
   return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
 }
 
-export function useDriverLocationPermission() {
+export function useDriverLocationPermission({ trackLive = false } = {}) {
   const supported = isGeolocationSupported();
   const [permissionState, setPermissionState] = useState(
     supported ? 'unknown' : 'unsupported'
   );
   const [isRequesting, setIsRequesting] = useState(false);
+  const [lastLocationAt, setLastLocationAt] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export function useDriverLocationPermission() {
         () => {
           setIsRequesting(false);
           setPermissionState('granted');
+          setLastLocationAt(new Date().toISOString());
           resolve('granted');
         },
         (geoError) => {
@@ -98,10 +100,41 @@ export function useDriverLocationPermission() {
     });
   }, []);
 
+  useEffect(() => {
+    if (
+      !trackLive ||
+      permissionState !== 'granted' ||
+      !isGeolocationSupported() ||
+      typeof navigator.geolocation.watchPosition !== 'function'
+    ) {
+      return undefined;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      () => {
+        setLastLocationAt(new Date().toISOString());
+        setError(null);
+      },
+      (geoError) => {
+        if (geoError?.code === 1) {
+          setPermissionState('denied');
+        }
+      },
+      { enableHighAccuracy: false, maximumAge: 10000, timeout: 10000 }
+    );
+
+    return () => {
+      if (typeof navigator.geolocation.clearWatch === 'function') {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    };
+  }, [trackLive, permissionState]);
+
   return {
     permissionState,
     isSupported: supported,
     isRequesting,
+    lastLocationAt,
     error,
     requestPermission,
   };

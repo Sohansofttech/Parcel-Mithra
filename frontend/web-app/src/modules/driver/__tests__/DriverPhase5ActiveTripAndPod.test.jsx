@@ -137,9 +137,19 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
     await user.click(
       await screen.findByRole('button', { name: /Mark Arrived at Pickup/i })
     );
-    // 3. Arrived -> Picked Up
+    // 3. Arrived -> Picked Up (requires Pickup OTP 4821)
     await user.click(
       await screen.findByRole('button', { name: /Confirm Parcel Picked Up/i })
+    );
+    expect(
+      await screen.findByText(/Enter the 4 to 6 digit Pickup Code/i)
+    ).toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText(/Sender Pickup Code/i),
+      '4821'
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Confirm Parcel Picked Up/i })
     );
     // 4. Picked Up -> In Transit (Cancel Trip must no longer appear)
     await user.click(
@@ -161,15 +171,19 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       await screen.findByText(/Enter a handover reference or delivery OTP/i)
     ).toBeInTheDocument();
 
-    // Fill handover reference and draw on signature pad
+    // Fill handover reference, draw on signature pad, and confirm COD cash collection
     await user.type(
-      screen.getByLabelText(/Handover Reference/i),
+      screen.getByLabelText(/Delivery Code \(OTP\) \/ Handover Reference/i),
       'POD-9012-7741'
     );
     const canvas = screen.getByLabelText(/Recipient signature pad/i);
     fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
     fireEvent.pointerMove(canvas, { clientX: 80, clientY: 50, pointerId: 1 });
     fireEvent.pointerUp(canvas, { clientX: 80, clientY: 50, pointerId: 1 });
+
+    await user.click(
+      screen.getByRole('checkbox', { name: /collected ₹148\.00 in cash/i })
+    );
 
     await user.click(
       screen.getByRole('button', { name: /Submit POD & Mark Delivered/i })

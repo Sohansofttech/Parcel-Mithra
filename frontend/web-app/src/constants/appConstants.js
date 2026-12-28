@@ -127,6 +127,7 @@ export const DRIVER_ROUTES = Object.freeze({
   active: '/driver/active',
   earnings: '/driver/earnings',
   notifications: '/driver/notifications',
+  support: '/driver/support',
 });
 
 export const BENGALURU_SERVICE_ZONES = Object.freeze([
