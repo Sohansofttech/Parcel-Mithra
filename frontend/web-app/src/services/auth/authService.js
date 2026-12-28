@@ -69,15 +69,25 @@ export async function signInWithEmail({ email, password }) {
   return data;
 }
 
+export function getAuthRedirectBase() {
+  const configured = String(import.meta.env.VITE_AUTH_REDIRECT_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost:5173';
+}
+
 export async function signUpWithEmail({ fullName, email, password }) {
   const client = requireClient();
+  const redirectBase = getAuthRedirectBase();
   // Never pass a privileged role from client signup. Server-side trigger/process assigns CUSTOMER.
   const { data, error } = await client.auth.signUp({
     email,
     password,
     options: {
       data: { full_name: fullName },
-      emailRedirectTo: `${window.location.origin}/auth/login`,
+      emailRedirectTo: `${redirectBase}/auth/callback`,
     },
   });
   if (error) throw new Error(error.message || 'Unable to create your account.');
@@ -86,8 +96,9 @@ export async function signUpWithEmail({ fullName, email, password }) {
 
 export async function requestPasswordReset(email) {
   const client = requireClient();
+  const redirectBase = getAuthRedirectBase();
   const { error } = await client.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}/auth/login`,
+    redirectTo: `${redirectBase}/auth/login`,
   });
   if (error) throw new Error(error.message || 'Unable to send password reset email.');
 }
