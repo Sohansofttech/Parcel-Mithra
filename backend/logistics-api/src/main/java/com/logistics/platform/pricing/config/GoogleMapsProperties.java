@@ -1,0 +1,51 @@
+package com.logistics.platform.pricing.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * Binds {@code app.integrations.google-maps.*} from {@code application.yml}.
+ */
+@ConfigurationProperties(prefix = "app.integrations.google-maps")
+public class GoogleMapsProperties {
+
+    private String serverApiKey = "";
+    private String routesApiUrl = "https://routes.googleapis.com/directions/v2:computeRoutes";
+    private int connectTimeoutMs = 3000;
+    private int readTimeoutMs = 5000;
+
+    public String getServerApiKey() {
+        return serverApiKey;
+    }
+
+    public void setServerApiKey(String serverApiKey) {
+        this.serverApiKey = serverApiKey;
+    }
+
+    public String getRoutesApiUrl() {
+        return routesApiUrl;
+    }
+
+    public void setRoutesApiUrl(String routesApiUrl) {
+        this.routesApiUrl = routesApiUrl;
+    }
+
+    public int getConnectTimeoutMs() {
+        return connectTimeoutMs;
+    }
+
+    public void setConnectTimeoutMs(int connectTimeoutMs) {
+        this.connectTimeoutMs = connectTimeoutMs;
+    }
+
+    public int getReadTimeoutMs() {
+        return readTimeoutMs;
+    }
+
+    public void setReadTimeoutMs(int readTimeoutMs) {
+        this.readTimeoutMs = readTimeoutMs;
+    }
+
+    public boolean isConfigured() {
+        return serverApiKey != null && !serverApiKey.isBlank();
+    }
+}
