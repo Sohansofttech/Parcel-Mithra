@@ -90,6 +90,7 @@ export const ROUTES = Object.freeze({
   HOME: '/',
   LOGIN: '/auth/login',
   REGISTER: '/auth/register',
+  AUTH_CALLBACK: '/auth/callback',
   CUSTOMER: '/customer',
   CUSTOMER_PROFILE: '/customer/profile',
   CUSTOMER_ADDRESSES: '/customer/addresses',

@@ -15,6 +15,7 @@ import { UnauthorizedPage } from '@/modules/landing/UnauthorizedPage';
 import { NotFoundPage } from '@/modules/landing/NotFoundPage';
 import { LoginPage } from '@/modules/auth/LoginPage';
 import { RegisterPage } from '@/modules/auth/RegisterPage';
+import { AuthCallbackPage } from '@/modules/auth/AuthCallbackPage';
 import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
@@ -49,17 +50,13 @@ export function AppRouter() {
     <BrowserRouter>
       <Routes>
         <Route path={ROUTES.HOME} element={<LandingPage />} />
+        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+        <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
         {IS_DEV_DIRECT_PORTAL_MODE ? (
-          <>
-            <Route path="/auth/*" element={<Navigate to={ROUTES.HOME} replace />} />
-            <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
-          </>
+          <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
         ) : (
-          <>
-            <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-            <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
-            <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
-          </>
+          <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
         )}
 
         {/* Customer Portal */}

@@ -27,8 +27,13 @@ export function LoginPage() {
         tone: 'success',
         message: 'Recovery link verified. Enter a new password for your account.',
       });
+    } else if (location.state?.emailConfirmed) {
+      setFeedback({
+        tone: 'success',
+        message: 'Email confirmed! You can now sign in with your credentials.',
+      });
     }
-  }, [passwordRecovery]);
+  }, [passwordRecovery, location.state]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
