@@ -518,4 +518,107 @@ describe('Customer Portal Integrated Pages', () => {
       expect(screen.getByText('In Transit')).toBeTruthy();
     });
   });
+
+  it('CustomerHomePage formats 403 error and retries cleanly', async () => {
+    const profileSpy = vi
+      .spyOn(customerService, 'getProfile')
+      .mockRejectedValueOnce({ response: { status: 403 } })
+      .mockResolvedValueOnce({ data: DEMO_CUSTOMER_PROFILE, isDemo: false });
+    vi.spyOn(customerService, 'getSavedAddresses').mockResolvedValue({ data: [] });
+    vi.spyOn(customerService, 'getBookings').mockResolvedValue({
+      data: { items: [], totalElements: 0 },
+    });
+
+    render(
+      <AuthContext.Provider
+        value={{
+          isAuthenticated: true,
+          isAuthConfigured: true,
+          isCustomerPreview: false,
+          role: ROLES.CUSTOMER,
+          loading: false,
+        }}
+      >
+        <MemoryRouter>
+          <CustomerHomePage />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Access denied/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    await waitFor(() => {
+      expect(profileSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/Welcome back, Demo Customer/i)).toBeTruthy();
+    });
+  });
+
+  it('CustomerBookingsPage and CustomerTrackingPage show Retry on failure and recover without duplicate calls', async () => {
+    const bookingsSpy = vi
+      .spyOn(customerService, 'getBookings')
+      .mockRejectedValueOnce({ response: { status: 500, data: { message: 'Server error' } } })
+      .mockResolvedValueOnce({
+        data: { items: [], totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false },
+      });
+
+    render(
+      <AuthContext.Provider
+        value={{
+          isAuthenticated: true,
+          isAuthConfigured: true,
+          isCustomerPreview: false,
+          role: ROLES.CUSTOMER,
+          loading: false,
+        }}
+      >
+        <MemoryRouter initialEntries={['/customer/bookings']}>
+          <CustomerBookingsPage />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Server error')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    await waitFor(() => {
+      expect(bookingsSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('No bookings yet')).toBeTruthy();
+    });
+
+    bookingsSpy.mockClear();
+    bookingsSpy
+      .mockRejectedValueOnce({ message: 'Network Error' })
+      .mockResolvedValueOnce({
+        data: { items: [], totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false },
+      });
+
+    render(
+      <AuthContext.Provider
+        value={{
+          isAuthenticated: true,
+          isAuthConfigured: true,
+          isCustomerPreview: false,
+          role: ROLES.CUSTOMER,
+          loading: false,
+        }}
+      >
+        <MemoryRouter initialEntries={['/customer/tracking']}>
+          <CustomerTrackingPage />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Unable to reach the PARCEL MITHRA API server/i)).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    await waitFor(() => {
+      expect(bookingsSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('No shipments to track yet')).toBeTruthy();
+    });
+  });
 });

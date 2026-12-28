@@ -29,7 +29,7 @@ import {
 import { customerService } from '@/services/api/customerService';
 import { BOOKING_STATUS, ROUTES } from '@/constants/appConstants';
 import { useAuth } from '@/hooks/useAuth';
-import { formatDateTime } from '@/utils/formatters';
+import { formatDateTime, formatErrorMessage } from '@/utils/formatters';
 
 export function CustomerHomePage() {
   const { isCustomerPreview } = useAuth();
@@ -58,7 +58,7 @@ export function CustomerHomePage() {
       setBookingsPage(bookingsRes.data || { items: [], totalElements: 0 });
       setIsDemo(Boolean(profileRes.isDemo || addressesRes.isDemo || bookingsRes.isDemo));
     } catch (err) {
-      setError(err.message || 'Unable to load customer dashboard.');
+      setError(formatErrorMessage(err));
     } finally {
       setLoading(false);
     }
