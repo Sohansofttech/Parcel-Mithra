@@ -1,0 +1,663 @@
+package com.logistics.platform.tracking.service;
+
+import com.logistics.platform.common.constants.BookingStatus;
+import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.common.exception.ForbiddenException;
+import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.AssignedDriverSummary;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.LatestLocationView;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.TrackingEventView;
+import com.logistics.platform.tracking.dto.DriverActiveTripResponse;
+import com.logistics.platform.tracking.dto.DriverActiveTripResponse.TripStopView;
+import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest;
+import com.logistics.platform.tracking.dto.LocationAckResponse;
+import com.logistics.platform.tracking.dto.TripTransitionRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * PostgreSQL-backed trip lifecycle and GPS tracking service following D1's lock order:
+ * {@code bookings -> driver_profiles -> vehicles -> driver_assignments}.
+ */
+public class PostgresTrackingService implements TrackingService {
+
+    private static final Logger log = LoggerFactory.getLogger(PostgresTrackingService.class);
+    private static final int EVENT_DESCRIPTION_MAX_LENGTH = 300;
+    private static final Set<BookingStatus> ACTIVE_TRIP_STATUSES = Set.of(
+            BookingStatus.DRIVER_ASSIGNED,
+            BookingStatus.DRIVER_ARRIVED_PICKUP,
+            BookingStatus.LOADING,
+            BookingStatus.IN_TRANSIT,
+            BookingStatus.ARRIVED_DROP
+    );
+
+    private static final Map<BookingStatus, List<BookingStatus>> ALLOWED_TRANSITIONS = buildTransitionMap();
+
+    private final JdbcTemplate jdbc;
+
+    public PostgresTrackingService(DataSource dataSource) {
+        this(new JdbcTemplate(dataSource));
+    }
+
+    public PostgresTrackingService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DriverActiveTripResponse getActiveTrip(UUID authenticatedUserId) {
+        UUID driverId = resolveDriverProfileId(authenticatedUserId);
+        List<BookingTripRow> rows = jdbc.query(
+                "SELECT b.id, b.booking_number, b.status::TEXT AS status, b.driver_id, b.vehicle_id, " +
+                "vc.code AS vehicle_category, b.goods_description, b.estimated_weight_kg, " +
+                "b.estimated_distance_km, b.estimated_duration_min, b.quoted_amount_inr, b.currency, " +
+                "b.started_at, b.completed_at " +
+                "FROM public.bookings b " +
+                "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                "WHERE b.driver_id = ? AND b.status IN (" +
+                "    'DRIVER_ASSIGNED'::public.booking_status, " +
+                "    'DRIVER_ARRIVED_PICKUP'::public.booking_status, " +
+                "    'LOADING'::public.booking_status, " +
+                "    'IN_TRANSIT'::public.booking_status, " +
+                "    'ARRIVED_DROP'::public.booking_status" +
+                ") ORDER BY b.updated_at DESC LIMIT 2",
+                this::mapBookingTripRow,
+                driverId
+        );
+        if (rows.isEmpty()) {
+            return null;
+        }
+        if (rows.size() > 1) {
+            log.warn("Driver {} has multiple active bookings; returning most recently updated booking {}.",
+                    driverId, rows.getFirst().id());
+        }
+        return toActiveTripResponse(rows.getFirst());
+    }
+
+    @Override
+    @Transactional
+    public DriverActiveTripResponse transitionTrip(
+            UUID bookingId,
+            TripTransitionRequest request,
+            UUID authenticatedUserId
+    ) {
+        UUID currentDriverId = resolveDriverProfileId(authenticatedUserId);
+
+        // Lock order: bookings -> driver_profiles -> vehicles -> driver_assignments
+        BookingTripRow booking = lockBooking(bookingId);
+        if (booking.driverId() == null || !booking.driverId().equals(currentDriverId)) {
+            throw new ForbiddenException("You are not the assigned driver for this booking.");
+        }
+
+        BookingStatus currentStatus = BookingStatus.valueOf(booking.status());
+        BookingStatus nextStatus = request.nextStatus();
+        List<BookingStatus> allowed = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, List.of());
+        if (!allowed.contains(nextStatus)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_TRIP_TRANSITION",
+                    "Transition from " + currentStatus + " to " + nextStatus + " is not permitted."
+            );
+        }
+
+        lockDriver(currentDriverId);
+        if (booking.vehicleId() != null) {
+            lockVehicle(booking.vehicleId());
+        }
+
+        boolean isTerminal = nextStatus == BookingStatus.COMPLETED || nextStatus == BookingStatus.CANCELLED_BY_DRIVER;
+        if (isTerminal) {
+            jdbc.query(
+                    "SELECT id FROM public.driver_assignments " +
+                    "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED' FOR UPDATE",
+                    (rs, i) -> rs.getObject("id", UUID.class),
+                    bookingId,
+                    currentDriverId
+            );
+        }
+
+        String cleanReason = trimToNull(request.reason());
+        applyBookingAndStopUpdates(bookingId, nextStatus, cleanReason);
+
+        String fullReason = cleanReason != null ? cleanReason : defaultDescriptionFor(nextStatus);
+        String eventDescription = truncate(fullReason, EVENT_DESCRIPTION_MAX_LENGTH);
+
+        jdbc.update(
+                "INSERT INTO public.booking_status_history (booking_id, from_status, to_status, changed_by, reason) " +
+                "VALUES (?, ?::public.booking_status, ?::public.booking_status, ?, ?)",
+                bookingId,
+                currentStatus.name(),
+                nextStatus.name(),
+                authenticatedUserId,
+                fullReason
+        );
+
+        jdbc.update(
+                "INSERT INTO public.trip_tracking_events (" +
+                "booking_id, driver_id, event_type, description, latitude, longitude" +
+                ") VALUES (?, ?, ?, ?, ?, ?)",
+                bookingId,
+                currentDriverId,
+                nextStatus.name(),
+                eventDescription,
+                request.latitude(),
+                request.longitude()
+        );
+
+        if (nextStatus == BookingStatus.COMPLETED) {
+            jdbc.update(
+                    "UPDATE public.driver_assignments SET assignment_status = 'COMPLETED' " +
+                    "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED'",
+                    bookingId,
+                    currentDriverId
+            );
+            jdbc.update(
+                    "UPDATE public.driver_profiles SET completed_trips_count = completed_trips_count + 1 WHERE id = ?",
+                    currentDriverId
+            );
+            releaseDriverAndVehicleIfIdle(currentDriverId, booking.vehicleId(), bookingId);
+        } else if (nextStatus == BookingStatus.CANCELLED_BY_DRIVER) {
+            jdbc.update(
+                    "UPDATE public.driver_assignments SET assignment_status = 'UNASSIGNED', notes = COALESCE(?, notes) " +
+                    "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED'",
+                    cleanReason,
+                    bookingId,
+                    currentDriverId
+            );
+            releaseDriverAndVehicleIfIdle(currentDriverId, booking.vehicleId(), bookingId);
+        }
+
+        BookingTripRow updated = jdbc.queryForObject(
+                "SELECT b.id, b.booking_number, b.status::TEXT AS status, b.driver_id, b.vehicle_id, " +
+                "vc.code AS vehicle_category, b.goods_description, b.estimated_weight_kg, " +
+                "b.estimated_distance_km, b.estimated_duration_min, b.quoted_amount_inr, b.currency, " +
+                "b.started_at, b.completed_at " +
+                "FROM public.bookings b " +
+                "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                "WHERE b.id = ?",
+                this::mapBookingTripRow,
+                bookingId
+        );
+        return toActiveTripResponse(updated);
+    }
+
+    @Override
+    @Transactional
+    public LocationAckResponse recordLocation(
+            UUID bookingId,
+            DriverLocationUpdateRequest request,
+            UUID authenticatedUserId
+    ) {
+        UUID currentDriverId = resolveDriverProfileId(authenticatedUserId);
+
+        // Lock booking FOR UPDATE to serialize concurrent GPS writes and prevent throttle bypass
+        BookingTripRow booking = lockBooking(bookingId);
+        if (booking.driverId() == null || !booking.driverId().equals(currentDriverId)) {
+            throw new ForbiddenException("You are not the assigned driver for this booking.");
+        }
+
+        BookingStatus status = BookingStatus.valueOf(booking.status());
+        if (!ACTIVE_TRIP_STATUSES.contains(status)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "TRIP_NOT_ACTIVE",
+                    "GPS updates are only accepted while the trip is active (current status: " + status + ")."
+            );
+        }
+
+        List<ThrottleCheck> recent = jdbc.query(
+                "SELECT (recorded_at > NOW() - INTERVAL '5 seconds') AS throttled, recorded_at " +
+                "FROM public.trip_locations WHERE booking_id = ? ORDER BY recorded_at DESC LIMIT 1",
+                (rs, i) -> new ThrottleCheck(
+                        rs.getBoolean("throttled"),
+                        toInstant(rs.getTimestamp("recorded_at"))
+                ),
+                bookingId
+        );
+
+        if (!recent.isEmpty() && recent.getFirst().throttled()) {
+            return new LocationAckResponse(bookingId, false, true, recent.getFirst().recordedAt());
+        }
+
+        Instant recordedAt = jdbc.queryForObject(
+                "INSERT INTO public.trip_locations (" +
+                "booking_id, driver_id, latitude, longitude, heading_deg, speed_kmph, accuracy_m" +
+                ") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING recorded_at",
+                (rs, i) -> toInstant(rs.getTimestamp("recorded_at")),
+                bookingId,
+                currentDriverId,
+                request.latitude(),
+                request.longitude(),
+                request.headingDeg(),
+                request.speedKmph(),
+                request.accuracyM()
+        );
+
+        return new LocationAckResponse(bookingId, true, false, recordedAt);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CustomerTrackingResponse getCustomerTracking(
+            UUID bookingId,
+            UUID authenticatedUserId,
+            boolean isAdmin
+    ) {
+        List<BookingTripRow> rows;
+        if (isAdmin) {
+            rows = jdbc.query(
+                    "SELECT b.id, b.booking_number, b.status::TEXT AS status, b.driver_id, b.vehicle_id, " +
+                    "vc.code AS vehicle_category, b.goods_description, b.estimated_weight_kg, " +
+                    "b.estimated_distance_km, b.estimated_duration_min, b.quoted_amount_inr, b.currency, " +
+                    "b.started_at, b.completed_at " +
+                    "FROM public.bookings b " +
+                    "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                    "WHERE b.id = ?",
+                    this::mapBookingTripRow,
+                    bookingId
+            );
+        } else {
+            UUID customerId = resolveCustomerProfileId(authenticatedUserId);
+            rows = jdbc.query(
+                    "SELECT b.id, b.booking_number, b.status::TEXT AS status, b.driver_id, b.vehicle_id, " +
+                    "vc.code AS vehicle_category, b.goods_description, b.estimated_weight_kg, " +
+                    "b.estimated_distance_km, b.estimated_duration_min, b.quoted_amount_inr, b.currency, " +
+                    "b.started_at, b.completed_at " +
+                    "FROM public.bookings b " +
+                    "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                    "WHERE b.id = ? AND b.customer_id = ?",
+                    this::mapBookingTripRow,
+                    bookingId,
+                    customerId
+            );
+        }
+
+        if (rows.isEmpty()) {
+            throw new ResourceNotFoundException("Booking not found: " + bookingId);
+        }
+
+        BookingTripRow booking = rows.getFirst();
+        List<TripStopView> stops = loadStops(bookingId);
+        AssignedDriverSummary driverSummary = loadDriverSummary(booking.driverId(), booking.vehicleId());
+        List<TrackingEventView> events = loadTrackingEvents(bookingId);
+
+        BookingStatus status = BookingStatus.valueOf(booking.status());
+        LatestLocationView latestLocation = (ACTIVE_TRIP_STATUSES.contains(status) && booking.driverId() != null)
+                ? loadLatestLocation(bookingId, booking.driverId())
+                : null;
+
+        return new CustomerTrackingResponse(
+                booking.id(),
+                booking.bookingNumber(),
+                booking.status(),
+                booking.vehicleCategory(),
+                booking.estimatedDistanceKm(),
+                booking.estimatedDurationMin(),
+                booking.startedAt(),
+                booking.completedAt(),
+                driverSummary,
+                stops,
+                events,
+                latestLocation
+        );
+    }
+
+    private void applyBookingAndStopUpdates(UUID bookingId, BookingStatus nextStatus, String reason) {
+        switch (nextStatus) {
+            case DRIVER_ARRIVED_PICKUP -> {
+                jdbc.update(
+                        "UPDATE public.bookings SET status = 'DRIVER_ARRIVED_PICKUP'::public.booking_status WHERE id = ?",
+                        bookingId
+                );
+                jdbc.update(
+                        "UPDATE public.booking_stops SET arrived_at = COALESCE(arrived_at, NOW()) " +
+                        "WHERE booking_id = ? AND stop_type = 'PICKUP'::public.booking_stop_type",
+                        bookingId
+                );
+            }
+            case LOADING -> {
+                jdbc.update(
+                        "UPDATE public.bookings SET status = 'LOADING'::public.booking_status WHERE id = ?",
+                        bookingId
+                );
+                jdbc.update(
+                        "UPDATE public.booking_stops SET completed_at = COALESCE(completed_at, NOW()) " +
+                        "WHERE booking_id = ? AND stop_type = 'PICKUP'::public.booking_stop_type",
+                        bookingId
+                );
+            }
+            case IN_TRANSIT -> jdbc.update(
+                    "UPDATE public.bookings SET status = 'IN_TRANSIT'::public.booking_status, " +
+                    "started_at = COALESCE(started_at, NOW()) WHERE id = ?",
+                    bookingId
+            );
+            case ARRIVED_DROP -> {
+                jdbc.update(
+                        "UPDATE public.bookings SET status = 'ARRIVED_DROP'::public.booking_status WHERE id = ?",
+                        bookingId
+                );
+                jdbc.update(
+                        "UPDATE public.booking_stops SET arrived_at = COALESCE(arrived_at, NOW()) " +
+                        "WHERE booking_id = ? AND stop_type = 'DROP'::public.booking_stop_type",
+                        bookingId
+                );
+            }
+            case COMPLETED -> {
+                jdbc.update(
+                        "UPDATE public.bookings SET status = 'COMPLETED'::public.booking_status, " +
+                        "completed_at = NOW(), final_amount_inr = COALESCE(final_amount_inr, quoted_amount_inr) WHERE id = ?",
+                        bookingId
+                );
+                jdbc.update(
+                        "UPDATE public.booking_stops SET completed_at = COALESCE(completed_at, NOW()) " +
+                        "WHERE booking_id = ? AND stop_type = 'DROP'::public.booking_stop_type",
+                        bookingId
+                );
+            }
+            case CANCELLED_BY_DRIVER -> jdbc.update(
+                    "UPDATE public.bookings SET status = 'CANCELLED_BY_DRIVER'::public.booking_status, " +
+                    "cancelled_at = NOW(), cancellation_reason = ? WHERE id = ?",
+                    reason != null ? reason : "Cancelled by driver",
+                    bookingId
+            );
+            default -> throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_TRIP_TRANSITION",
+                    "Unsupported trip status: " + nextStatus
+            );
+        }
+    }
+
+    private void releaseDriverAndVehicleIfIdle(UUID driverId, UUID vehicleId, UUID currentBookingId) {
+        List<UUID> otherDriverBookings = jdbc.query(
+                "SELECT id FROM public.bookings WHERE driver_id = ? AND id <> ? AND status IN (" +
+                "'DRIVER_ASSIGNED'::public.booking_status, 'DRIVER_ARRIVED_PICKUP'::public.booking_status, " +
+                "'LOADING'::public.booking_status, 'IN_TRANSIT'::public.booking_status, 'ARRIVED_DROP'::public.booking_status)",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                driverId,
+                currentBookingId
+        );
+        if (otherDriverBookings.isEmpty()) {
+            jdbc.update(
+                    "UPDATE public.driver_profiles SET availability_status = 'ONLINE'::public.driver_availability WHERE id = ?",
+                    driverId
+            );
+        }
+
+        if (vehicleId != null) {
+            List<UUID> otherVehicleBookings = jdbc.query(
+                    "SELECT id FROM public.bookings WHERE vehicle_id = ? AND id <> ? AND status IN (" +
+                    "'DRIVER_ASSIGNED'::public.booking_status, 'DRIVER_ARRIVED_PICKUP'::public.booking_status, " +
+                    "'LOADING'::public.booking_status, 'IN_TRANSIT'::public.booking_status, 'ARRIVED_DROP'::public.booking_status)",
+                    (rs, i) -> rs.getObject("id", UUID.class),
+                    vehicleId,
+                    currentBookingId
+            );
+            if (otherVehicleBookings.isEmpty()) {
+                jdbc.update("UPDATE public.vehicles SET is_available = TRUE WHERE id = ?", vehicleId);
+            }
+        }
+    }
+
+    private DriverActiveTripResponse toActiveTripResponse(BookingTripRow row) {
+        BookingStatus current = BookingStatus.valueOf(row.status());
+        List<String> allowed = ALLOWED_TRANSITIONS.getOrDefault(current, List.of())
+                .stream()
+                .map(Enum::name)
+                .toList();
+        return new DriverActiveTripResponse(
+                row.id(),
+                row.bookingNumber(),
+                row.status(),
+                allowed,
+                row.vehicleId(),
+                row.vehicleCategory(),
+                row.goodsDescription(),
+                row.estimatedWeightKg(),
+                row.estimatedDistanceKm(),
+                row.estimatedDurationMin(),
+                row.quotedAmountInr(),
+                row.currency(),
+                row.startedAt(),
+                loadStops(row.id())
+        );
+    }
+
+    private List<TripStopView> loadStops(UUID bookingId) {
+        return jdbc.query(
+                "SELECT id, stop_type::TEXT AS stop_type, sequence_order, address_line, landmark, " +
+                "latitude, longitude, arrived_at, completed_at " +
+                "FROM public.booking_stops WHERE booking_id = ? ORDER BY sequence_order ASC",
+                (rs, i) -> new TripStopView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("stop_type"),
+                        rs.getInt("sequence_order"),
+                        rs.getString("address_line"),
+                        rs.getString("landmark"),
+                        rs.getDouble("latitude"),
+                        rs.getDouble("longitude"),
+                        toInstant(rs.getTimestamp("arrived_at")),
+                        toInstant(rs.getTimestamp("completed_at"))
+                ),
+                bookingId
+        );
+    }
+
+    private AssignedDriverSummary loadDriverSummary(UUID driverId, UUID vehicleId) {
+        if (driverId == null) {
+            return null;
+        }
+        List<AssignedDriverSummary> rows = jdbc.query(
+                "SELECT p.full_name, dp.rating_avg, v.registration_number, v.make, v.model " +
+                "FROM public.driver_profiles dp " +
+                "JOIN public.profiles p ON p.id = dp.user_id " +
+                "LEFT JOIN public.vehicles v ON v.id = ? " +
+                "WHERE dp.id = ?",
+                (rs, i) -> new AssignedDriverSummary(
+                        rs.getString("full_name"),
+                        rs.getBigDecimal("rating_avg"),
+                        rs.getString("registration_number"),
+                        rs.getString("make"),
+                        rs.getString("model")
+                ),
+                vehicleId,
+                driverId
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private List<TrackingEventView> loadTrackingEvents(UUID bookingId) {
+        return jdbc.query(
+                "SELECT id, event_type, description, latitude, longitude, recorded_at " +
+                "FROM public.trip_tracking_events WHERE booking_id = ? ORDER BY recorded_at DESC",
+                (rs, i) -> new TrackingEventView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("event_type"),
+                        rs.getString("description"),
+                        (Double) rs.getObject("latitude"),
+                        (Double) rs.getObject("longitude"),
+                        toInstant(rs.getTimestamp("recorded_at"))
+                ),
+                bookingId
+        );
+    }
+
+    private LatestLocationView loadLatestLocation(UUID bookingId, UUID driverId) {
+        List<LatestLocationView> rows = jdbc.query(
+                "SELECT latitude, longitude, heading_deg, speed_kmph, accuracy_m, recorded_at " +
+                "FROM public.trip_locations " +
+                "WHERE booking_id = ? AND driver_id = ? " +
+                "ORDER BY recorded_at DESC LIMIT 1",
+                (rs, i) -> new LatestLocationView(
+                        rs.getDouble("latitude"),
+                        rs.getDouble("longitude"),
+                        rs.getBigDecimal("heading_deg"),
+                        rs.getBigDecimal("speed_kmph"),
+                        rs.getBigDecimal("accuracy_m"),
+                        toInstant(rs.getTimestamp("recorded_at"))
+                ),
+                bookingId,
+                driverId
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private UUID resolveDriverProfileId(UUID userId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT id FROM public.driver_profiles WHERE user_id = ?",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                userId
+        );
+        if (ids.isEmpty()) {
+            throw new ResourceNotFoundException("Driver profile not found for authenticated user.");
+        }
+        return ids.getFirst();
+    }
+
+    private UUID resolveCustomerProfileId(UUID userId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT id FROM public.customer_profiles WHERE user_id = ?",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                userId
+        );
+        if (ids.isEmpty()) {
+            throw new ResourceNotFoundException("Customer profile not found for authenticated user.");
+        }
+        return ids.getFirst();
+    }
+
+    private BookingTripRow lockBooking(UUID bookingId) {
+        List<BookingTripRow> rows = jdbc.query(
+                "SELECT b.id, b.booking_number, b.status::TEXT AS status, b.driver_id, b.vehicle_id, " +
+                "vc.code AS vehicle_category, b.goods_description, b.estimated_weight_kg, " +
+                "b.estimated_distance_km, b.estimated_duration_min, b.quoted_amount_inr, b.currency, " +
+                "b.started_at, b.completed_at " +
+                "FROM public.bookings b " +
+                "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                "WHERE b.id = ? FOR UPDATE OF b",
+                this::mapBookingTripRow,
+                bookingId
+        );
+        if (rows.isEmpty()) {
+            throw new ResourceNotFoundException("Booking not found: " + bookingId);
+        }
+        return rows.getFirst();
+    }
+
+    private void lockDriver(UUID driverId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT id FROM public.driver_profiles WHERE id = ? FOR UPDATE",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                driverId
+        );
+        if (ids.isEmpty()) {
+            throw new ResourceNotFoundException("Driver profile not found: " + driverId);
+        }
+    }
+
+    private void lockVehicle(UUID vehicleId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT id FROM public.vehicles WHERE id = ? FOR UPDATE",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                vehicleId
+        );
+        if (ids.isEmpty()) {
+            throw new ResourceNotFoundException("Vehicle not found: " + vehicleId);
+        }
+    }
+
+    private BookingTripRow mapBookingTripRow(ResultSet rs, int i) throws SQLException {
+        return new BookingTripRow(
+                rs.getObject("id", UUID.class),
+                rs.getString("booking_number"),
+                rs.getString("status"),
+                rs.getObject("driver_id", UUID.class),
+                rs.getObject("vehicle_id", UUID.class),
+                rs.getString("vehicle_category"),
+                rs.getString("goods_description"),
+                rs.getBigDecimal("estimated_weight_kg"),
+                rs.getBigDecimal("estimated_distance_km"),
+                (Integer) rs.getObject("estimated_duration_min"),
+                rs.getBigDecimal("quoted_amount_inr"),
+                rs.getString("currency"),
+                toInstant(rs.getTimestamp("started_at")),
+                toInstant(rs.getTimestamp("completed_at"))
+        );
+    }
+
+    private static Map<BookingStatus, List<BookingStatus>> buildTransitionMap() {
+        Map<BookingStatus, List<BookingStatus>> map = new EnumMap<>(BookingStatus.class);
+        map.put(BookingStatus.DRIVER_ASSIGNED, List.of(BookingStatus.DRIVER_ARRIVED_PICKUP, BookingStatus.CANCELLED_BY_DRIVER));
+        map.put(BookingStatus.DRIVER_ARRIVED_PICKUP, List.of(BookingStatus.LOADING, BookingStatus.CANCELLED_BY_DRIVER));
+        map.put(BookingStatus.LOADING, List.of(BookingStatus.IN_TRANSIT, BookingStatus.CANCELLED_BY_DRIVER));
+        map.put(BookingStatus.IN_TRANSIT, List.of(BookingStatus.ARRIVED_DROP));
+        map.put(BookingStatus.ARRIVED_DROP, List.of(BookingStatus.COMPLETED));
+        return map;
+    }
+
+    private static String defaultDescriptionFor(BookingStatus status) {
+        return switch (status) {
+            case DRIVER_ARRIVED_PICKUP -> "Driver arrived at pickup location";
+            case LOADING -> "Parcel loaded for delivery";
+            case IN_TRANSIT -> "Trip started and in transit to drop";
+            case ARRIVED_DROP -> "Driver arrived at drop location";
+            case COMPLETED -> "Delivery completed";
+            case CANCELLED_BY_DRIVER -> "Cancelled by driver";
+            default -> status.name();
+        };
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
+    }
+
+    private static Instant toInstant(Timestamp ts) {
+        return ts != null ? ts.toInstant() : null;
+    }
+
+    private record BookingTripRow(
+            UUID id,
+            String bookingNumber,
+            String status,
+            UUID driverId,
+            UUID vehicleId,
+            String vehicleCategory,
+            String goodsDescription,
+            BigDecimal estimatedWeightKg,
+            BigDecimal estimatedDistanceKm,
+            Integer estimatedDurationMin,
+            BigDecimal quotedAmountInr,
+            String currency,
+            Instant startedAt,
+            Instant completedAt
+    ) {
+    }
+
+    private record ThrottleCheck(boolean throttled, Instant recordedAt) {
+    }
+}
