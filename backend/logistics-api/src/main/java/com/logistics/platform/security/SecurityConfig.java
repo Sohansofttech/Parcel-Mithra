@@ -91,10 +91,12 @@ public class SecurityConfig {
                     }
                     auth
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/driver/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")
                             .requestMatchers(HttpMethod.GET, ApiConstants.API_V1_PREFIX + "/vehicles/categories").authenticated()
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/vehicles/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
+                            .requestMatchers(ApiConstants.API_V1_PREFIX + "/tracking/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .anyRequest().authenticated();
                 });
 
