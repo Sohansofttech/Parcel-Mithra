@@ -54,6 +54,10 @@ app:
       # and legacy SUPABASE_JWT_ISSUER / SUPABASE_JWT_JWKS_URI env vars
       issuer: ${SUPABASE_JWT_ISSUER_URI:${SUPABASE_JWT_ISSUER:}}
       jwks-uri: ${SUPABASE_JWKS_URI:${SUPABASE_JWT_JWKS_URI:}}
+    storage:
+      project-url: ${SUPABASE_URL:}
+      service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+      signed-url-ttl-seconds: 300
   integrations:
     razorpay:
       key-id: ${RAZORPAY_KEY_ID:}

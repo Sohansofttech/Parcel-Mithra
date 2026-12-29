@@ -30,6 +30,7 @@ $env:SPRING_PROFILES_ACTIVE = 'dev-db'
 $env:LOCAL_SUPER_ADMIN_PREVIEW_ENABLED = 'true'
 $env:SERVER_PORT = "$Port"
 
+Set-Location $projectDirectory
 Write-Host "Starting the local dev-db profile on port $Port with read-only loopback preview enabled."
-& mvn spring-boot:run
+& mvn spring-boot:run "-Dspring-boot.run.jvmArguments=-Djava.net.preferIPv4Stack=true"
 exit $LASTEXITCODE

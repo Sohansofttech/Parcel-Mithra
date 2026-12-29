@@ -1,5 +1,7 @@
 package com.logistics.platform.common.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -9,7 +11,7 @@ import java.util.List;
 public record ApiResponse<T>(
         boolean success,
         String message,
-        T data,
+        @JsonInclude(JsonInclude.Include.ALWAYS) T data,
         List<ErrorDetail> errors,
         Instant timestamp,
         String correlationId
