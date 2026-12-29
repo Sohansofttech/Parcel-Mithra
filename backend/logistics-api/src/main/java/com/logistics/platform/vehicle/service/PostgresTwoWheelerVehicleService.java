@@ -4,7 +4,7 @@ import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.vehicle.dto.SaveVehicleRequest;
-import com.logistics.platform.vehicle.dto.VehicleResponse;
+import com.logistics.platform.vehicle.dto.TwoWheelerVehicleResponse;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +25,7 @@ import java.util.UUID;
  * Enforces {@link TwoWheelerCategory} rules, 50.00 kg max payload, driver ownership,
  * and automatic compliance reset to {@code PENDING} when registration plate changes.
  */
-public class PostgresVehicleService implements VehicleService {
+public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleService {
 
     public static final String TWO_WHEELER_CATEGORY = "TWO_WHEELER";
     private static final BigDecimal MIN_PAYLOAD_KG = new BigDecimal("1.00");
@@ -33,19 +33,19 @@ public class PostgresVehicleService implements VehicleService {
 
     private final JdbcTemplate jdbc;
 
-    public PostgresVehicleService(DataSource dataSource) {
+    public PostgresTwoWheelerVehicleService(DataSource dataSource) {
         this(new JdbcTemplate(dataSource));
     }
 
-    public PostgresVehicleService(JdbcTemplate jdbc) {
+    public PostgresTwoWheelerVehicleService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public VehicleResponse getDriverVehicle(UUID authenticatedUserId) {
+    public TwoWheelerVehicleResponse getDriverVehicle(UUID authenticatedUserId) {
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
-        List<VehicleResponse> vehicles = jdbc.query(
+        List<TwoWheelerVehicleResponse> vehicles = jdbc.query(
                 vehicleSelectSql("WHERE v.driver_id = ?") + " ORDER BY v.is_active DESC, v.created_at DESC LIMIT 1",
                 this::mapVehicle,
                 driverId
@@ -55,7 +55,7 @@ public class PostgresVehicleService implements VehicleService {
 
     @Override
     @Transactional
-    public VehicleResponse registerVehicle(UUID authenticatedUserId, SaveVehicleRequest request) {
+    public TwoWheelerVehicleResponse registerVehicle(UUID authenticatedUserId, SaveVehicleRequest request) {
         ValidatedVehicleInput input = validateInput(request);
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
         UUID categoryId = resolveCategoryId(input.twoWheelerType().name());
@@ -97,7 +97,7 @@ public class PostgresVehicleService implements VehicleService {
 
     @Override
     @Transactional
-    public VehicleResponse updateVehicle(UUID authenticatedUserId, UUID vehicleId, SaveVehicleRequest request) {
+    public TwoWheelerVehicleResponse updateVehicle(UUID authenticatedUserId, UUID vehicleId, SaveVehicleRequest request) {
         ValidatedVehicleInput input = validateInput(request);
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
 
@@ -269,8 +269,8 @@ public class PostgresVehicleService implements VehicleService {
         return ids.getFirst();
     }
 
-    private VehicleResponse loadVehicleById(UUID vehicleId) {
-        List<VehicleResponse> rows = jdbc.query(
+    private TwoWheelerVehicleResponse loadVehicleById(UUID vehicleId) {
+        List<TwoWheelerVehicleResponse> rows = jdbc.query(
                 vehicleSelectSql("WHERE v.id = ?"),
                 this::mapVehicle,
                 vehicleId
@@ -307,10 +307,10 @@ public class PostgresVehicleService implements VehicleService {
                 whereClause;
     }
 
-    private VehicleResponse mapVehicle(ResultSet rs, int rowNum) throws SQLException {
+    private TwoWheelerVehicleResponse mapVehicle(ResultSet rs, int rowNum) throws SQLException {
         Date insuranceExpiry = rs.getDate("insurance_expiry_date");
         Boolean isActive = (Boolean) rs.getObject("is_active");
-        return new VehicleResponse(
+        return new TwoWheelerVehicleResponse(
                 rs.getObject("id", UUID.class),
                 rs.getObject("driver_id", UUID.class),
                 TWO_WHEELER_CATEGORY,

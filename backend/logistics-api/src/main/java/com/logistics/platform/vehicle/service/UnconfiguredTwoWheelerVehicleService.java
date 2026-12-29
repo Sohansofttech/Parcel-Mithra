@@ -2,7 +2,7 @@ package com.logistics.platform.vehicle.service;
 
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.vehicle.dto.SaveVehicleRequest;
-import com.logistics.platform.vehicle.dto.VehicleResponse;
+import com.logistics.platform.vehicle.dto.TwoWheelerVehicleResponse;
 import org.springframework.http.HttpStatus;
 
 import java.util.UUID;
@@ -10,7 +10,7 @@ import java.util.UUID;
 /**
  * Fallback used when no {@link javax.sql.DataSource} bean exists (e.g. default {@code dev} profile).
  */
-public class UnconfiguredVehicleService implements VehicleService {
+public class UnconfiguredTwoWheelerVehicleService implements TwoWheelerVehicleService {
 
     private ApiException notConfigured() {
         return new ApiException(
@@ -21,17 +21,17 @@ public class UnconfiguredVehicleService implements VehicleService {
     }
 
     @Override
-    public VehicleResponse getDriverVehicle(UUID authenticatedUserId) {
+    public TwoWheelerVehicleResponse getDriverVehicle(UUID authenticatedUserId) {
         throw notConfigured();
     }
 
     @Override
-    public VehicleResponse registerVehicle(UUID authenticatedUserId, SaveVehicleRequest request) {
+    public TwoWheelerVehicleResponse registerVehicle(UUID authenticatedUserId, SaveVehicleRequest request) {
         throw notConfigured();
     }
 
     @Override
-    public VehicleResponse updateVehicle(UUID authenticatedUserId, UUID vehicleId, SaveVehicleRequest request) {
+    public TwoWheelerVehicleResponse updateVehicle(UUID authenticatedUserId, UUID vehicleId, SaveVehicleRequest request) {
         throw notConfigured();
     }
 }

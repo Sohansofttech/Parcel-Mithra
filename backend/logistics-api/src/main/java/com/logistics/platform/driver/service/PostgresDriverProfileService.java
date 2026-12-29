@@ -4,11 +4,11 @@ import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.driver.dto.DriverBankDetailsDto;
-import com.logistics.platform.driver.dto.DriverProfileResponse;
+import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
-import com.logistics.platform.driver.dto.UpdateDriverAvailabilityRequest;
-import com.logistics.platform.driver.dto.UpdateDriverProfileRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalAvailabilityRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalProfileRequest;
 import com.logistics.platform.driver.dto.UpdateServiceAreasRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -61,13 +61,13 @@ public class PostgresDriverProfileService implements DriverProfileService {
 
     @Override
     @Transactional(readOnly = true)
-    public DriverProfileResponse getProfile(UUID authenticatedUserId) {
+    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
         return loadProfileByUserId(authenticatedUserId);
     }
 
     @Override
     @Transactional
-    public DriverProfileResponse updateProfile(UUID authenticatedUserId, UpdateDriverProfileRequest request) {
+    public DriverPortalProfileResponse updateProfile(UUID authenticatedUserId, UpdateDriverPortalProfileRequest request) {
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
 
         String fullName = trimToNull(request.fullName());
@@ -125,7 +125,7 @@ public class PostgresDriverProfileService implements DriverProfileService {
 
     @Override
     @Transactional
-    public DriverProfileResponse updateAvailability(UUID authenticatedUserId, UpdateDriverAvailabilityRequest request) {
+    public DriverPortalProfileResponse updateAvailability(UUID authenticatedUserId, UpdateDriverPortalAvailabilityRequest request) {
         String targetStatus = request.availabilityStatus() != null
                 ? request.availabilityStatus().trim().toUpperCase(Locale.ROOT)
                 : "";
@@ -201,7 +201,7 @@ public class PostgresDriverProfileService implements DriverProfileService {
 
     @Override
     @Transactional
-    public DriverProfileResponse updateServiceAreas(UUID authenticatedUserId, UpdateServiceAreasRequest request) {
+    public DriverPortalProfileResponse updateServiceAreas(UUID authenticatedUserId, UpdateServiceAreasRequest request) {
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
 
         if (request.serviceRadiusKm() == null || request.serviceRadiusKm() < 1 || request.serviceRadiusKm() > 30) {
@@ -236,7 +236,7 @@ public class PostgresDriverProfileService implements DriverProfileService {
 
     @Override
     @Transactional
-    public DriverProfileResponse updateBankDetails(UUID authenticatedUserId, UpdateBankDetailsRequest request) {
+    public DriverPortalProfileResponse updateBankDetails(UUID authenticatedUserId, UpdateBankDetailsRequest request) {
         UUID driverId = resolveDriverProfileId(authenticatedUserId);
 
         String holderName = trimToNull(request.accountHolderName());
@@ -311,8 +311,8 @@ public class PostgresDriverProfileService implements DriverProfileService {
         return ids.getFirst();
     }
 
-    private DriverProfileResponse loadProfileByUserId(UUID userId) {
-        List<DriverProfileResponse> rows = jdbc.query(
+    private DriverPortalProfileResponse loadProfileByUserId(UUID userId) {
+        List<DriverPortalProfileResponse> rows = jdbc.query(
                 "SELECT dp.id AS driver_id, " +
                         "dp.user_id AS profile_id, " +
                         "p.full_name, " +
@@ -363,7 +363,7 @@ public class PostgresDriverProfileService implements DriverProfileService {
         return rows.getFirst();
     }
 
-    private DriverProfileResponse mapDriverProfile(ResultSet rs, int rowNum) throws SQLException {
+    private DriverPortalProfileResponse mapDriverProfile(ResultSet rs, int rowNum) throws SQLException {
         String bankHolder = rs.getString("bank_account_holder_name");
         DriverBankDetailsDto bankDetails = bankHolder != null
                 ? new DriverBankDetailsDto(
@@ -384,7 +384,7 @@ public class PostgresDriverProfileService implements DriverProfileService {
         Integer serviceRadiusKm = (Integer) rs.getObject("service_radius_km");
         Boolean cashJobsBlocked = (Boolean) rs.getObject("cash_jobs_blocked");
 
-        return new DriverProfileResponse(
+        return new DriverPortalProfileResponse(
                 rs.getObject("driver_id", UUID.class),
                 rs.getObject("profile_id", UUID.class),
                 rs.getString("full_name"),

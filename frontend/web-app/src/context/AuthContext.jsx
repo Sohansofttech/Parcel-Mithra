@@ -1,24 +1,38 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { registerAccessTokenGetter, registerTokenRefresher } from '@/services/api/apiClient';
+import apiClient, {
+  registerAccessTokenGetter,
+  registerTokenRefresher,
+  registerUnauthorizedHandler,
+} from '@/services/api/apiClient';
 import {
   authConfig,
   getActiveSession,
   mapSessionUser,
   onAuthStateChange,
-  refreshSession,
+  refreshSession as refreshSupabaseSession,
   requestPasswordReset,
   signInWithEmail,
   signOutSession,
   signUpWithEmail,
   updateUserPassword,
 } from '@/services/auth/authService';
+import {
+  DEMO_CUSTOMER_USER,
+  isCustomerPreviewDismissed,
+  isCustomerPreviewEnabled,
+  setCustomerPreviewDismissed,
+} from '@/utils/customerPreview';
 
 export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const customerPreviewEnabled = isCustomerPreviewEnabled();
+  const [previewDismissed, setPreviewDismissed] = useState(() => isCustomerPreviewDismissed());
   const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(authConfig.isConfigured);
+  const [loading, setLoading] = useState(
+    authConfig.isConfigured && !(customerPreviewEnabled && !isCustomerPreviewDismissed())
+  );
   const [authError, setAuthError] = useState(null);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
 
@@ -27,8 +41,6 @@ export function AuthProvider({ children }) {
   accessTokenRef.current = accessToken;
 
   useEffect(() => {
-    // Resolve the current Supabase session for each protected API request. The
-    // in-memory context value can lag behind Supabase's automatic token refresh.
     registerAccessTokenGetter(async () => {
       const currentSession = await getActiveSession();
       const currentToken = currentSession?.access_token || null;
@@ -38,12 +50,35 @@ export function AuthProvider({ children }) {
     return () => registerAccessTokenGetter(() => null);
   }, []);
 
-  const applySession = useCallback((nextSession) => {
+  const applySession = useCallback(async (nextSession) => {
     accessTokenRef.current = nextSession?.access_token || null;
     setSession(nextSession);
     const mapped = mapSessionUser(nextSession);
-    setUser(mapped);
-    return mapped;
+    if (!mapped || !nextSession?.access_token) {
+      setUser(mapped);
+      return mapped;
+    }
+
+    try {
+      const { data } = await apiClient.get('/auth/me', {
+        headers: { Authorization: `Bearer ${nextSession.access_token}` },
+      });
+      const me = data?.data ?? data;
+      const resolvedUser = {
+        ...mapped,
+        id: me?.id || mapped.id,
+        email: me?.email || mapped.email,
+        fullName: me?.fullName || mapped.fullName,
+        phone: me?.phone || null,
+        role: me?.primaryRole || mapped.role,
+        roles: me?.roles || (mapped.role ? [mapped.role] : []),
+      };
+      setUser(resolvedUser);
+      return resolvedUser;
+    } catch {
+      setUser(mapped);
+      return mapped;
+    }
   }, []);
 
   useEffect(() => {
@@ -112,36 +147,51 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    const next = await refreshSession();
-    applySession(next);
+    const next = await refreshSupabaseSession();
+    await applySession(next);
     return next;
   }, [applySession]);
 
   useEffect(() => {
     if (!authConfig.isConfigured) {
       registerTokenRefresher(null);
+      registerUnauthorizedHandler(null);
       return undefined;
     }
     registerTokenRefresher(refresh);
-    return () => registerTokenRefresher(null);
+    registerUnauthorizedHandler(() => {
+      accessTokenRef.current = null;
+      setSession(null);
+      setUser(null);
+    });
+    return () => {
+      registerTokenRefresher(null);
+      registerUnauthorizedHandler(null);
+    };
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    setCustomerPreviewDismissed(true);
+    setPreviewDismissed(true);
     try {
       await signOutSession();
     } finally {
-      applySession(null);
+      await applySession(null);
       setAuthError(null);
     }
   }, [applySession]);
 
+  const isPreviewSession = customerPreviewEnabled && !previewDismissed && !session && !user;
+  const effectiveUser = isPreviewSession ? DEMO_CUSTOMER_USER : user;
+
   const value = useMemo(
     () => ({
       session,
-      user,
+      user: effectiveUser,
       accessToken,
-      role: user?.role || null,
-      isAuthenticated: Boolean(user && accessToken),
+      role: effectiveUser?.role || null,
+      isAuthenticated: Boolean((user && accessToken) || isPreviewSession),
+      isCustomerPreview: isPreviewSession,
       isAuthConfigured: authConfig.isConfigured,
       loading,
       authError,
@@ -152,11 +202,14 @@ export function AuthProvider({ children }) {
       sendPasswordReset,
       completePasswordReset,
       refresh,
+      refreshSession: refresh,
       signOut,
     }),
     [
       session,
+      effectiveUser,
       user,
+      isPreviewSession,
       accessToken,
       loading,
       authError,

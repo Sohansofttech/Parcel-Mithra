@@ -1,9 +1,9 @@
 package com.logistics.platform;
 
 import com.logistics.platform.common.constants.ApiConstants;
-import com.logistics.platform.vehicle.service.PostgresVehicleService;
-import com.logistics.platform.vehicle.service.UnconfiguredVehicleService;
-import com.logistics.platform.vehicle.service.VehicleService;
+import com.logistics.platform.vehicle.service.PostgresTwoWheelerVehicleService;
+import com.logistics.platform.vehicle.service.UnconfiguredTwoWheelerVehicleService;
+import com.logistics.platform.vehicle.service.TwoWheelerVehicleService;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,11 +54,11 @@ class VehicleServiceWiringTest {
     class WhenDataSourcePresent {
 
         @Autowired
-        private VehicleService vehicleService;
+        private TwoWheelerVehicleService twoWheelerVehicleService;
 
         @Test
         void wiresPostgresVehicleService() {
-            assertThat(vehicleService).isInstanceOf(PostgresVehicleService.class);
+            assertThat(twoWheelerVehicleService).isInstanceOf(PostgresTwoWheelerVehicleService.class);
         }
     }
 
@@ -69,16 +69,16 @@ class VehicleServiceWiringTest {
     class WhenNoDataSourceConfigured {
 
         @Autowired
-        private VehicleService vehicleService;
+        private TwoWheelerVehicleService twoWheelerVehicleService;
 
         @Autowired
         private MockMvc mockMvc;
 
         @Test
         void fallsBackToUnconfiguredVehicleServiceAndReturns503() throws Exception {
-            assertThat(vehicleService).isInstanceOf(UnconfiguredVehicleService.class);
+            assertThat(twoWheelerVehicleService).isInstanceOf(UnconfiguredTwoWheelerVehicleService.class);
 
-            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/vehicles")
+            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/driver/vehicles")
                             .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))
                                     .authorities(() -> "ROLE_DRIVER")))
                     .andExpect(status().isServiceUnavailable())

@@ -65,6 +65,7 @@ const baseURL = isProductionBuild
 let accessTokenGetter = () => null;
 let tokenRefresher = null;
 let inFlightRefresh = null;
+let unauthorizedHandler = null;
 
 export function registerAccessTokenGetter(fn) {
   accessTokenGetter = typeof fn === 'function' ? fn : () => null;
@@ -72,6 +73,10 @@ export function registerAccessTokenGetter(fn) {
 
 export function registerTokenRefresher(fn) {
   tokenRefresher = typeof fn === 'function' ? fn : null;
+}
+
+export function registerUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null;
 }
 
 const apiClient = axios.create({
@@ -108,6 +113,7 @@ apiClient.interceptors.response.use(
     const originalRequest = error.config;
     const status = error.response?.status;
     const hadToken = Boolean(originalRequest?.headers?.Authorization);
+    const requestUrl = originalRequest?.url || '';
 
     if (
       status === 401 &&
@@ -130,8 +136,15 @@ apiClient.interceptors.response.use(
           return apiClient(originalRequest);
         }
       } catch (_refreshError) {
+        if (unauthorizedHandler && !requestUrl.includes('/auth/me')) {
+          unauthorizedHandler();
+        }
         return Promise.reject(error);
       }
+    }
+
+    if (status === 401 && unauthorizedHandler && !requestUrl.includes('/auth/me')) {
+      unauthorizedHandler();
     }
 
     return Promise.reject(error);

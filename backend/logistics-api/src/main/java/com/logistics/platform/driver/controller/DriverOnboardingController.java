@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping(ApiConstants.API_V1_PREFIX + "/drivers")
+@RequestMapping(ApiConstants.API_V1_PREFIX + "/driver")
 @PreAuthorize("hasAnyRole('DRIVER', 'SUPER_ADMIN')")
 @Tag(name = "Driver Onboarding & KYC", description = "Driver KYC onboarding status, private signed-URL document upload, confirmation, and submission APIs")
 @SecurityRequirement(name = "bearer-jwt")

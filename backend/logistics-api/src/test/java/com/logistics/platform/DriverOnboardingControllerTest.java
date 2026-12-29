@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 class DriverOnboardingControllerTest {
 
-    private static final String DRIVERS_BASE = ApiConstants.API_V1_PREFIX + "/drivers";
+    private static final String DRIVERS_BASE = ApiConstants.API_V1_PREFIX + "/driver";
 
     @Autowired
     private MockMvc mockMvc;

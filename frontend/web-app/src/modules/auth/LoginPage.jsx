@@ -27,8 +27,13 @@ export function LoginPage() {
         tone: 'success',
         message: 'Recovery link verified. Enter a new password for your account.',
       });
+    } else if (location.state?.emailConfirmed) {
+      setFeedback({
+        tone: 'success',
+        message: 'Email confirmed! You can now sign in with your credentials.',
+      });
     }
-  }, [passwordRecovery]);
+  }, [passwordRecovery, location.state]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -57,7 +62,7 @@ export function LoginPage() {
           message: 'If an account exists for this email, a password reset link has been sent.',
         });
       } else {
-        const signedInUser = await signIn(email, password);
+        const signedInUser = await signIn(email.trim(), password);
         const redirectFrom = location.state?.from?.pathname;
         const target = redirectFrom || getPortalRouteForRole(signedInUser?.role);
         navigate(target, { replace: true });

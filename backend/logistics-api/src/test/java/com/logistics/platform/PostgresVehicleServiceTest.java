@@ -3,8 +3,8 @@ package com.logistics.platform;
 import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.vehicle.dto.SaveVehicleRequest;
-import com.logistics.platform.vehicle.dto.VehicleResponse;
-import com.logistics.platform.vehicle.service.PostgresVehicleService;
+import com.logistics.platform.vehicle.dto.TwoWheelerVehicleResponse;
+import com.logistics.platform.vehicle.service.PostgresTwoWheelerVehicleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,7 +32,7 @@ import static org.mockito.Mockito.when;
 class PostgresVehicleServiceTest {
 
     private JdbcTemplate jdbc;
-    private PostgresVehicleService service;
+    private PostgresTwoWheelerVehicleService service;
 
     private final UUID userId = UUID.randomUUID();
     private final UUID driverId = UUID.randomUUID();
@@ -43,7 +43,7 @@ class PostgresVehicleServiceTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        service = new PostgresVehicleService(jdbc);
+        service = new PostgresTwoWheelerVehicleService(jdbc);
     }
 
     private SaveVehicleRequest validRequest(String regNumber, String twoWheelerType, BigDecimal payloadKg) {
@@ -107,7 +107,7 @@ class PostgresVehicleServiceTest {
         )).thenReturn(vehicleId);
         stubVehicleById("KA03MN4821", "PENDING");
 
-        VehicleResponse response = service.registerVehicle(
+        TwoWheelerVehicleResponse response = service.registerVehicle(
                 userId,
                 validRequest("ka-03 mn 4821", "ELECTRIC_TWO_WHEELER", new BigDecimal("25.00"))
         );
@@ -152,7 +152,7 @@ class PostgresVehicleServiceTest {
         stubCategoryLookup("MOTORCYCLE");
         stubVehicleById("KA03MN9999", "PENDING");
 
-        VehicleResponse updated = service.updateVehicle(
+        TwoWheelerVehicleResponse updated = service.updateVehicle(
                 userId,
                 vehicleId,
                 validRequest("KA03MN9999", "MOTORCYCLE", new BigDecimal("20.00"))
@@ -181,7 +181,7 @@ class PostgresVehicleServiceTest {
         stubCategoryLookup("ELECTRIC_TWO_WHEELER");
         stubVehicleById("KA03MN4821", "APPROVED");
 
-        VehicleResponse updated = service.updateVehicle(
+        TwoWheelerVehicleResponse updated = service.updateVehicle(
                 userId,
                 vehicleId,
                 validRequest("KA03MN4821", "ELECTRIC_TWO_WHEELER", new BigDecimal("25.00"))

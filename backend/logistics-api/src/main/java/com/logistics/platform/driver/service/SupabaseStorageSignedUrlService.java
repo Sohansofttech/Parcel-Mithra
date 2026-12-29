@@ -1,7 +1,7 @@
 package com.logistics.platform.driver.service;
 
 import com.logistics.platform.common.exception.ApiException;
-import com.logistics.platform.driver.config.SupabaseStorageProperties;
+import com.logistics.platform.driver.config.DriverStorageProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,19 +28,19 @@ public class SupabaseStorageSignedUrlService implements StorageSignedUrlService 
     private static final Logger log = LoggerFactory.getLogger(SupabaseStorageSignedUrlService.class);
 
     private final RestClient restClient;
-    private final SupabaseStorageProperties properties;
+    private final DriverStorageProperties properties;
 
     @Autowired
     public SupabaseStorageSignedUrlService(
             RestClient.Builder restClientBuilder,
-            SupabaseStorageProperties properties
+            DriverStorageProperties properties
     ) {
         this(buildRestClient(restClientBuilder, properties), properties);
     }
 
     public SupabaseStorageSignedUrlService(
             RestClient restClient,
-            SupabaseStorageProperties properties
+            DriverStorageProperties properties
     ) {
         this.restClient = restClient;
         this.properties = properties;
@@ -48,7 +48,7 @@ public class SupabaseStorageSignedUrlService implements StorageSignedUrlService 
 
     private static RestClient buildRestClient(
             RestClient.Builder restClientBuilder,
-            SupabaseStorageProperties properties
+            DriverStorageProperties properties
     ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Math.max(100, properties.getConnectTimeoutMs()));

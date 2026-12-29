@@ -2,11 +2,11 @@ package com.logistics.platform;
 
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
-import com.logistics.platform.driver.dto.DriverProfileResponse;
+import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
-import com.logistics.platform.driver.dto.UpdateDriverAvailabilityRequest;
-import com.logistics.platform.driver.dto.UpdateDriverProfileRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalAvailabilityRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalProfileRequest;
 import com.logistics.platform.driver.dto.UpdateServiceAreasRequest;
 import com.logistics.platform.driver.service.PostgresDriverProfileService;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,7 +62,7 @@ class PostgresDriverProfileServiceTest {
     void getProfileMapsDriverProfileAndBankDetails() throws Exception {
         stubLoadedProfile("APPROVED", "ONLINE", "PENDING");
 
-        DriverProfileResponse profile = service.getProfile(userId);
+        DriverPortalProfileResponse profile = service.getProfile(userId);
 
         assertEquals(driverId, profile.id());
         assertEquals(userId, profile.profileId());
@@ -82,7 +82,7 @@ class PostgresDriverProfileServiceTest {
         when(jdbc.update(contains("UPDATE public.profiles SET full_name"), eq("Karthik Gowda"), eq("+919845012345"), eq(userId)))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value"));
 
-        UpdateDriverProfileRequest request = new UpdateDriverProfileRequest(
+        UpdateDriverPortalProfileRequest request = new UpdateDriverPortalProfileRequest(
                 "Karthik Gowda",
                 "+919845012345",
                 "+919845099887",
@@ -103,7 +103,7 @@ class PostgresDriverProfileServiceTest {
 
         ApiException ex = assertThrows(
                 ApiException.class,
-                () -> service.updateAvailability(userId, new UpdateDriverAvailabilityRequest("ONLINE"))
+                () -> service.updateAvailability(userId, new UpdateDriverPortalAvailabilityRequest("ONLINE"))
         );
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
@@ -118,7 +118,7 @@ class PostgresDriverProfileServiceTest {
 
         ApiException ex = assertThrows(
                 ApiException.class,
-                () -> service.updateAvailability(userId, new UpdateDriverAvailabilityRequest("OFFLINE"))
+                () -> service.updateAvailability(userId, new UpdateDriverPortalAvailabilityRequest("OFFLINE"))
         );
 
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
@@ -133,7 +133,7 @@ class PostgresDriverProfileServiceTest {
 
         ApiException ex = assertThrows(
                 ApiException.class,
-                () -> service.updateAvailability(userId, new UpdateDriverAvailabilityRequest("ON_TRIP"))
+                () -> service.updateAvailability(userId, new UpdateDriverPortalAvailabilityRequest("ON_TRIP"))
         );
 
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
@@ -147,7 +147,7 @@ class PostgresDriverProfileServiceTest {
                 .thenReturn(0L);
         stubLoadedProfile("APPROVED", "ONLINE", "APPROVED");
 
-        DriverProfileResponse updated = service.updateAvailability(userId, new UpdateDriverAvailabilityRequest("ONLINE"));
+        DriverPortalProfileResponse updated = service.updateAvailability(userId, new UpdateDriverPortalAvailabilityRequest("ONLINE"));
 
         assertEquals("ONLINE", updated.availabilityStatus());
         verify(jdbc).update(
@@ -183,7 +183,7 @@ class PostgresDriverProfileServiceTest {
                 "karthik@okhdfcbank"
         );
 
-        DriverProfileResponse response = service.updateBankDetails(userId, request);
+        DriverPortalProfileResponse response = service.updateBankDetails(userId, request);
 
         verify(jdbc).update(
                 contains("INSERT INTO public.driver_bank_accounts"),

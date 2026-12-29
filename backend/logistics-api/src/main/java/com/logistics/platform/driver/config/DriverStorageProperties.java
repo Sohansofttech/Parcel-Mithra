@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Service-role credentials must never be exposed to frontend clients.
  */
 @ConfigurationProperties(prefix = "app.supabase.storage")
-public class SupabaseStorageProperties {
+public class DriverStorageProperties {
 
     private String projectUrl = "";
     private String serviceRoleKey = "";

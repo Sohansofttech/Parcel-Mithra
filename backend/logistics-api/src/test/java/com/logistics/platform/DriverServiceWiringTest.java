@@ -155,14 +155,14 @@ class DriverServiceWiringTest {
             assertThat(driverNotificationService).isInstanceOf(UnconfiguredDriverNotificationService.class);
             assertThat(driverSupportService).isInstanceOf(UnconfiguredDriverSupportService.class);
 
-            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/drivers/me")
+            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/driver/me")
                             .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))
                                     .authorities(() -> "ROLE_DRIVER")))
                     .andExpect(status().isServiceUnavailable())
                     .andExpect(jsonPath("$.success").value(false))
                     .andExpect(jsonPath("$.errors[0].code").value("DATABASE_NOT_CONFIGURED"));
 
-            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/drivers/onboarding")
+            mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/driver/onboarding")
                             .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))
                                     .authorities(() -> "ROLE_DRIVER")))
                     .andExpect(status().isServiceUnavailable())

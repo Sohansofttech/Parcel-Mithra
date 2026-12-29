@@ -3,7 +3,7 @@ package com.logistics.platform;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.driver.dto.DriverBankDetailsDto;
-import com.logistics.platform.driver.dto.DriverProfileResponse;
+import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.service.DriverProfileService;
 import org.junit.jupiter.api.Test;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 class DriverProfileControllerTest {
 
-    private static final String DRIVERS_BASE = ApiConstants.API_V1_PREFIX + "/drivers";
+    private static final String DRIVERS_BASE = ApiConstants.API_V1_PREFIX + "/driver";
 
     @Autowired
     private MockMvc mockMvc;
@@ -79,7 +79,7 @@ class DriverProfileControllerTest {
     void driverJwtGets200WithExpectedProfileFields() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID driverId = UUID.randomUUID();
-        DriverProfileResponse response = sampleProfile(driverId, userId, "APPROVED", "ONLINE");
+        DriverPortalProfileResponse response = sampleProfile(driverId, userId, "APPROVED", "ONLINE");
 
         when(driverProfileService.getProfile(userId)).thenReturn(response);
 
@@ -229,8 +229,8 @@ class DriverProfileControllerTest {
                 .andExpect(jsonPath("$.data[0].rating").value(5));
     }
 
-    private DriverProfileResponse sampleProfile(UUID driverId, UUID userId, String kycStatus, String availability) {
-        return new DriverProfileResponse(
+    private DriverPortalProfileResponse sampleProfile(UUID driverId, UUID userId, String kycStatus, String availability) {
+        return new DriverPortalProfileResponse(
                 driverId,
                 userId,
                 "Karthik Gowda",

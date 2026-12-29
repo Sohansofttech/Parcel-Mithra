@@ -3,8 +3,8 @@ package com.logistics.platform;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.exception.ApiException;
-import com.logistics.platform.vehicle.dto.VehicleResponse;
-import com.logistics.platform.vehicle.service.VehicleService;
+import com.logistics.platform.vehicle.dto.TwoWheelerVehicleResponse;
+import com.logistics.platform.vehicle.service.TwoWheelerVehicleService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -34,13 +34,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 class VehicleControllerTest {
 
-    private static final String VEHICLES_BASE = ApiConstants.API_V1_PREFIX + "/vehicles";
+    private static final String VEHICLES_BASE = ApiConstants.API_V1_PREFIX + "/driver/vehicles";
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
-    private VehicleService vehicleService;
+    private TwoWheelerVehicleService twoWheelerVehicleService;
 
     @Test
     void unauthenticatedGetVehiclesReturns401() throws Exception {
@@ -137,8 +137,8 @@ class VehicleControllerTest {
         UUID vehicleId = UUID.randomUUID();
         LocalDate expiry = LocalDate.now().plusYears(1);
 
-        when(vehicleService.registerVehicle(eq(userId), any()))
-                .thenReturn(new VehicleResponse(
+        when(twoWheelerVehicleService.registerVehicle(eq(userId), any()))
+                .thenReturn(new TwoWheelerVehicleResponse(
                         vehicleId,
                         driverId,
                         "TWO_WHEELER",
@@ -190,7 +190,7 @@ class VehicleControllerTest {
         UUID vehicleId = UUID.randomUUID();
         LocalDate expiry = LocalDate.now().plusYears(1);
 
-        when(vehicleService.updateVehicle(eq(userId), eq(vehicleId), any()))
+        when(twoWheelerVehicleService.updateVehicle(eq(userId), eq(vehicleId), any()))
                 .thenThrow(new ApiException(HttpStatus.FORBIDDEN, "VEHICLE_OWNERSHIP_FORBIDDEN", "Not your vehicle"));
 
         mockMvc.perform(put(VEHICLES_BASE + "/" + vehicleId)

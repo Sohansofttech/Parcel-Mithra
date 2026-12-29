@@ -1,17 +1,13 @@
 package com.logistics.platform.driver.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
+import com.logistics.platform.driver.entity.DriverAvailability;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotNull;
 
-/**
- * Request payload for {@code PUT /api/v1/drivers/availability}.
- */
+@Schema(description = "Request payload to update driver duty availability.")
 public record UpdateDriverAvailabilityRequest(
-        @NotBlank(message = "Availability status is required.")
-        @Pattern(
-                regexp = "^(OFFLINE|ONLINE|ON_TRIP)$",
-                message = "Availability status must be OFFLINE, ONLINE, or ON_TRIP."
-        )
-        String availabilityStatus
+        @NotNull(message = "Availability status is required.")
+        @Schema(example = "ONLINE")
+        DriverAvailability availabilityStatus
 ) {
 }

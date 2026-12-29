@@ -36,6 +36,7 @@ export function AdminLayout() {
       portalName="PARCEL MITHRA — Super Admin"
       roleLabel="SUPER_ADMIN"
       navItems={NAV_ITEMS}
+      settingsPath={ROUTES.SUPER_ADMIN_SETTINGS}
       tone="dark"
       accentBadge={LOCAL_DEMO_MODE ? 'LOCAL DEMO MODE' : 'RBAC Enforced'}
     >

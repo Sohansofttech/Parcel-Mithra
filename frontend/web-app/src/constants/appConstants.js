@@ -71,14 +71,39 @@ export const KYC_STATUS = Object.freeze({
   REJECTED: 'REJECTED',
 });
 
+export const COMPLIANCE_STATUS = Object.freeze({
+  NOT_SUBMITTED: 'NOT_SUBMITTED',
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+});
+
+export const VEHICLE_DOCUMENT_TYPES = Object.freeze([
+  { value: 'RC', label: 'Registration Certificate (RC)' },
+  { value: 'INSURANCE', label: 'Commercial Insurance' },
+  { value: 'PERMIT', label: 'Goods Permit' },
+  { value: 'FITNESS', label: 'Fitness Certificate' },
+  { value: 'PUC', label: 'Pollution Under Control (PUC)' },
+]);
+
 export const ROUTES = Object.freeze({
   HOME: '/',
   LOGIN: '/auth/login',
   REGISTER: '/auth/register',
+  AUTH_CALLBACK: '/auth/callback',
   CUSTOMER: '/customer',
+  CUSTOMER_PROFILE: '/customer/profile',
+  CUSTOMER_ADDRESSES: '/customer/addresses',
+  CUSTOMER_SETTINGS: '/customer/settings',
   DRIVER: '/driver',
+  DRIVER_PROFILE: '/driver/profile',
+  DRIVER_ONBOARDING: '/driver/onboarding',
+  DRIVER_VEHICLE: '/driver/vehicle',
+  DRIVER_SETTINGS: '/driver/settings',
   ADMIN: '/super-admin',
   ADMIN_LEGACY: '/admin',
+  ADMIN_VEHICLES: '/super-admin/vehicles',
+  ADMIN_SETTINGS: '/super-admin/settings',
   SUPER_ADMIN_DASHBOARD: '/super-admin/dashboard',
   SUPER_ADMIN_CUSTOMERS: '/super-admin/customers',
   SUPER_ADMIN_DRIVERS: '/super-admin/drivers',

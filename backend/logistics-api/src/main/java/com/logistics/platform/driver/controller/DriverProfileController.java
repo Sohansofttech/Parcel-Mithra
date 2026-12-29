@@ -2,11 +2,11 @@ package com.logistics.platform.driver.controller;
 
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.ApiResponse;
-import com.logistics.platform.driver.dto.DriverProfileResponse;
+import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
-import com.logistics.platform.driver.dto.UpdateDriverAvailabilityRequest;
-import com.logistics.platform.driver.dto.UpdateDriverProfileRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalAvailabilityRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalProfileRequest;
 import com.logistics.platform.driver.dto.UpdateServiceAreasRequest;
 import com.logistics.platform.driver.service.DriverProfileService;
 import com.logistics.platform.security.CurrentUserService;
@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping(ApiConstants.API_V1_PREFIX + "/drivers")
+@RequestMapping(ApiConstants.API_V1_PREFIX + "/driver")
 @PreAuthorize("hasAnyRole('DRIVER', 'SUPER_ADMIN')")
 @Tag(name = "Driver Profile & Availability", description = "Driver partner profile, duty availability, Bengaluru service-area, bank payout, and customer review APIs")
 @SecurityRequirement(name = "bearer-jwt")
@@ -45,7 +45,7 @@ public class DriverProfileController {
 
     @GetMapping("/me")
     @Operation(summary = "Get authenticated driver profile, KYC state, service areas, and bank details")
-    public ResponseEntity<ApiResponse<DriverProfileResponse>> getMyProfile() {
+    public ResponseEntity<ApiResponse<DriverPortalProfileResponse>> getMyProfile() {
         return ResponseEntity.ok(ApiResponse.ok(
                 driverProfileService.getProfile(currentUserService.requireUserId()),
                 "Driver profile retrieved",
@@ -55,8 +55,8 @@ public class DriverProfileController {
 
     @PutMapping("/me")
     @Operation(summary = "Update authenticated driver contact and language preferences")
-    public ResponseEntity<ApiResponse<DriverProfileResponse>> updateMyProfile(
-            @Valid @RequestBody UpdateDriverProfileRequest request
+    public ResponseEntity<ApiResponse<DriverPortalProfileResponse>> updateMyProfile(
+            @Valid @RequestBody UpdateDriverPortalProfileRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.ok(
                 driverProfileService.updateProfile(currentUserService.requireUserId(), request),
@@ -67,8 +67,8 @@ public class DriverProfileController {
 
     @PutMapping("/availability")
     @Operation(summary = "Update driver duty availability (OFFLINE, ONLINE, ON_TRIP)")
-    public ResponseEntity<ApiResponse<DriverProfileResponse>> updateAvailability(
-            @Valid @RequestBody UpdateDriverAvailabilityRequest request
+    public ResponseEntity<ApiResponse<DriverPortalProfileResponse>> updateAvailability(
+            @Valid @RequestBody UpdateDriverPortalAvailabilityRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.ok(
                 driverProfileService.updateAvailability(currentUserService.requireUserId(), request),
@@ -79,7 +79,7 @@ public class DriverProfileController {
 
     @PutMapping("/service-areas")
     @Operation(summary = "Update preferred Bengaluru service zones and pickup radius")
-    public ResponseEntity<ApiResponse<DriverProfileResponse>> updateServiceAreas(
+    public ResponseEntity<ApiResponse<DriverPortalProfileResponse>> updateServiceAreas(
             @Valid @RequestBody UpdateServiceAreasRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.ok(
@@ -91,7 +91,7 @@ public class DriverProfileController {
 
     @PutMapping("/bank-details")
     @Operation(summary = "Submit or update driver payout bank details (queued as PENDING verification)")
-    public ResponseEntity<ApiResponse<DriverProfileResponse>> updateBankDetails(
+    public ResponseEntity<ApiResponse<DriverPortalProfileResponse>> updateBankDetails(
             @Valid @RequestBody UpdateBankDetailsRequest request
     ) {
         return ResponseEntity.ok(ApiResponse.ok(

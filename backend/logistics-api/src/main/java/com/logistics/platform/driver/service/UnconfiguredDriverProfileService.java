@@ -1,11 +1,11 @@
 package com.logistics.platform.driver.service;
 
 import com.logistics.platform.common.exception.ApiException;
-import com.logistics.platform.driver.dto.DriverProfileResponse;
+import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
-import com.logistics.platform.driver.dto.UpdateDriverAvailabilityRequest;
-import com.logistics.platform.driver.dto.UpdateDriverProfileRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalAvailabilityRequest;
+import com.logistics.platform.driver.dto.UpdateDriverPortalProfileRequest;
 import com.logistics.platform.driver.dto.UpdateServiceAreasRequest;
 import org.springframework.http.HttpStatus;
 
@@ -26,27 +26,27 @@ public class UnconfiguredDriverProfileService implements DriverProfileService {
     }
 
     @Override
-    public DriverProfileResponse getProfile(UUID authenticatedUserId) {
+    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
         throw notConfigured();
     }
 
     @Override
-    public DriverProfileResponse updateProfile(UUID authenticatedUserId, UpdateDriverProfileRequest request) {
+    public DriverPortalProfileResponse updateProfile(UUID authenticatedUserId, UpdateDriverPortalProfileRequest request) {
         throw notConfigured();
     }
 
     @Override
-    public DriverProfileResponse updateAvailability(UUID authenticatedUserId, UpdateDriverAvailabilityRequest request) {
+    public DriverPortalProfileResponse updateAvailability(UUID authenticatedUserId, UpdateDriverPortalAvailabilityRequest request) {
         throw notConfigured();
     }
 
     @Override
-    public DriverProfileResponse updateServiceAreas(UUID authenticatedUserId, UpdateServiceAreasRequest request) {
+    public DriverPortalProfileResponse updateServiceAreas(UUID authenticatedUserId, UpdateServiceAreasRequest request) {
         throw notConfigured();
     }
 
     @Override
-    public DriverProfileResponse updateBankDetails(UUID authenticatedUserId, UpdateBankDetailsRequest request) {
+    public DriverPortalProfileResponse updateBankDetails(UUID authenticatedUserId, UpdateBankDetailsRequest request) {
         throw notConfigured();
     }
 

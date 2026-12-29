@@ -1,6 +1,11 @@
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { ROLES } from '@/constants/appConstants';
 
+/**
+ * Supabase Auth integration boundary.
+ * Credentials are read from public VITE_* variables only.
+ * Never store or reference Supabase service-role keys in the frontend.
+ */
 export const authConfig = Object.freeze({
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
   hasPublishableKey: Boolean(
@@ -64,15 +69,25 @@ export async function signInWithEmail({ email, password }) {
   return data;
 }
 
+export function getAuthRedirectBase() {
+  const configured = String(import.meta.env.VITE_AUTH_REDIRECT_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost:5173';
+}
+
 export async function signUpWithEmail({ fullName, email, password }) {
   const client = requireClient();
+  const redirectBase = getAuthRedirectBase();
   // Never pass a privileged role from client signup. Server-side trigger/process assigns CUSTOMER.
   const { data, error } = await client.auth.signUp({
     email,
     password,
     options: {
       data: { full_name: fullName },
-      emailRedirectTo: `${window.location.origin}/auth/login`,
+      emailRedirectTo: `${redirectBase}/auth/callback`,
     },
   });
   if (error) throw new Error(error.message || 'Unable to create your account.');
@@ -81,8 +96,9 @@ export async function signUpWithEmail({ fullName, email, password }) {
 
 export async function requestPasswordReset(email) {
   const client = requireClient();
+  const redirectBase = getAuthRedirectBase();
   const { error } = await client.auth.resetPasswordForEmail(email, {
-    redirectTo: `${window.location.origin}/auth/login`,
+    redirectTo: `${redirectBase}/auth/login`,
   });
   if (error) throw new Error(error.message || 'Unable to send password reset email.');
 }
@@ -106,3 +122,33 @@ export async function refreshSession() {
   if (error) throw new Error(error.message || 'Session refresh failed. Please sign in again.');
   return data.session;
 }
+
+export const authService = {
+  async signIn(email, password) {
+    return signInWithEmail({ email, password });
+  },
+
+  async signUp({ fullName, email, password }) {
+    const data = await signUpWithEmail({ fullName, email, password });
+    return {
+      ...data,
+      emailConfirmationRequired: Boolean(data.user && !data.session),
+    };
+  },
+
+  async signOut() {
+    return signOutSession();
+  },
+
+  async getSession() {
+    return getActiveSession();
+  },
+
+  async refreshSession() {
+    return refreshSession();
+  },
+
+  onAuthStateChange(callback) {
+    return onAuthStateChange((session, event) => callback(event, session));
+  },
+};

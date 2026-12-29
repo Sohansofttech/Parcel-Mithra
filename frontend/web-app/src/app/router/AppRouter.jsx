@@ -1,10 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Bell,
-  Bike,
   CreditCard,
-  MapPin,
-  PackagePlus,
 } from 'lucide-react';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
 import { CustomerLayout } from '@/layouts/CustomerLayout/CustomerLayout';
@@ -15,7 +12,14 @@ import { UnauthorizedPage } from '@/modules/landing/UnauthorizedPage';
 import { NotFoundPage } from '@/modules/landing/NotFoundPage';
 import { LoginPage } from '@/modules/auth/LoginPage';
 import { RegisterPage } from '@/modules/auth/RegisterPage';
+import { AuthCallbackPage } from '@/modules/auth/AuthCallbackPage';
+import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
+import { CustomerBookingPage } from '@/modules/customer/CustomerBookingPage';
+import { CustomerBookingsPage } from '@/modules/customer/CustomerBookingsPage';
+import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
+import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
+import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
@@ -46,17 +50,13 @@ export function AppRouter() {
     <BrowserRouter>
       <Routes>
         <Route path={ROUTES.HOME} element={<LandingPage />} />
+        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+        <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
         {IS_DEV_DIRECT_PORTAL_MODE ? (
-          <>
-            <Route path="/auth/*" element={<Navigate to={ROUTES.HOME} replace />} />
-            <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
-          </>
+          <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
         ) : (
-          <>
-            <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-            <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
-            <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
-          </>
+          <Route path={ROUTES.UNAUTHORIZED} element={<UnauthorizedPage />} />
         )}
 
         {/* Customer Portal */}
@@ -69,47 +69,20 @@ export function AppRouter() {
           }
         >
           <Route index element={<CustomerHomePage />} />
-          <Route
-            path="book"
-            element={
-              <ModulePlaceholderPage
-                icon={PackagePlus}
-                title="Book a Two-Wheeler"
-                description="Pickup/drop location selection, motorcycle/scooter/electric bike choice (up to 50 kg), and fare estimation."
-                plannedEndpoint="POST /api/v1/bookings/estimate"
-              />
-            }
-          />
-          <Route
-            path="bookings"
-            element={
-              <ModulePlaceholderPage
-                icon={Bike}
-                title="My Bookings"
-                description="View active, scheduled, and completed two-wheeler parcel deliveries."
-                plannedEndpoint="GET /api/v1/bookings"
-              />
-            }
-          />
-          <Route
-            path="tracking"
-            element={
-              <ModulePlaceholderPage
-                icon={MapPin}
-                title="Live Tracking"
-                description="Real-time driver telemetry powered by Supabase Realtime and Google Maps."
-                plannedEndpoint="GET /api/v1/bookings/{id}"
-              />
-            }
-          />
+          <Route path="profile" element={<CustomerProfilePage />} />
+          <Route path="addresses" element={<SavedAddressesPage />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
+          <Route path="book" element={<CustomerBookingPage />} />
+          <Route path="bookings" element={<CustomerBookingsPage />} />
+          <Route path="tracking" element={<CustomerTrackingPage />} />
           <Route
             path="payments"
             element={
               <ModulePlaceholderPage
                 icon={CreditCard}
                 title="Payments & Invoices"
-                description="Razorpay checkout and server-verified payment receipts."
-                plannedEndpoint="POST /api/v1/payments/orders"
+                description="Razorpay/Cashfree checkout, server-side signature verification, and payment history are pending backend payment controller implementation."
+                plannedEndpoint="POST /api/v1/payments/orders (Pending Backend)"
               />
             }
           />
@@ -119,7 +92,8 @@ export function AppRouter() {
               <ModulePlaceholderPage
                 icon={Bell}
                 title="Notifications"
-                description="Trip status updates, driver arrival alerts, and billing messages."
+                description="Booking, driver assignment, pickup, delivery, and payment alerts are pending backend notification controller implementation."
+                plannedEndpoint="GET /api/v1/notifications (Pending Backend)"
               />
             }
           />

@@ -1,7 +1,7 @@
 package com.logistics.platform;
 
 import com.logistics.platform.common.exception.ApiException;
-import com.logistics.platform.driver.config.SupabaseStorageProperties;
+import com.logistics.platform.driver.config.DriverStorageProperties;
 import com.logistics.platform.driver.service.StorageSignedUrlService.SignedUploadUrl;
 import com.logistics.platform.driver.service.SupabaseStorageSignedUrlService;
 import org.junit.jupiter.api.Test;
@@ -28,8 +28,8 @@ class SupabaseStorageSignedUrlServiceTest {
     private static final String OBJECT_PATH = "11111111-1111-1111-1111-111111111111/identityProof-abc.pdf";
     private static final String SIGN_URL = PROJECT_URL + "/storage/v1/object/upload/sign/" + BUCKET + "/" + OBJECT_PATH;
 
-    private static SupabaseStorageProperties configuredProps() {
-        SupabaseStorageProperties props = new SupabaseStorageProperties();
+    private static DriverStorageProperties configuredProps() {
+        DriverStorageProperties props = new DriverStorageProperties();
         props.setProjectUrl(PROJECT_URL + "/");
         props.setServiceRoleKey("test-service-role-key");
         props.setSignedUrlTtlSeconds(300);
@@ -40,7 +40,7 @@ class SupabaseStorageSignedUrlServiceTest {
 
     @Test
     void throwsStorageNotConfiguredWhenCredentialsAreBlank() {
-        SupabaseStorageProperties props = new SupabaseStorageProperties();
+        DriverStorageProperties props = new DriverStorageProperties();
         props.setProjectUrl("");
         props.setServiceRoleKey("   ");
         SupabaseStorageSignedUrlService service =
