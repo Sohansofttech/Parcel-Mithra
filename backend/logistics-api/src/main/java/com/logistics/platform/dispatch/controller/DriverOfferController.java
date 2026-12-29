@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
-@RestController
+@RestController("dispatchDriverOfferController")
 @RequestMapping(ApiConstants.API_V1_PREFIX + "/drivers/offers")
 @PreAuthorize("hasRole('DRIVER')")
 @Tag(name = "Driver Offers", description = "Authenticated driver delivery offer listing, acceptance, and decline APIs")

@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-@RestController
+@RestController("trackingDriverTripController")
 @RequestMapping(ApiConstants.API_V1_PREFIX + "/drivers/trips")
 @PreAuthorize("hasRole('DRIVER')")
 @Tag(name = "Driver Trips & Tracking", description = "Authenticated driver active trip lifecycle and GPS telemetry APIs")
