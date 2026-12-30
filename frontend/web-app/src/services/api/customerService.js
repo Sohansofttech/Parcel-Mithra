@@ -268,11 +268,14 @@ export const customerService = {
     return { data: data?.data ?? data, isDemo: false };
   },
 
-  async getBookingTracking(id, signal) {
+  async getBookingTracking(bookingId) {
+    if (!bookingId) {
+      throw new Error('Booking ID is required.');
+    }
     if (isCustomerPreviewEnabled()) {
       return { data: null, isDemo: true, isPreview: true };
     }
-    const { data } = await apiClient.get(`/customers/bookings/${id}/tracking`, { signal });
+    const { data } = await apiClient.get(`/customers/bookings/${bookingId}/tracking`);
     return { data: data?.data ?? data, isDemo: false };
   },
 
@@ -281,12 +284,6 @@ export const customerService = {
     const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
       reason: reason?.trim() || null,
     });
-    return { data: data?.data ?? data, isDemo: false };
-  },
-
-  async requestDeliveryOtp(id) {
-    assertWritableInPreview();
-    const { data } = await apiClient.post(`/customers/bookings/${id}/delivery-otp`);
     return { data: data?.data ?? data, isDemo: false };
   },
 

@@ -204,7 +204,7 @@ public class PaymentService {
 
         if (dispatchService != null) {
             try {
-                dispatchService.dispatchBooking(bookingId);
+                dispatchService.dispatchBooking(bookingId, null);
             } catch (Exception ignored) {
                 // Non-fatal: retry scheduler/manual assign handles dispatch
             }
@@ -300,7 +300,7 @@ public class PaymentService {
                                 "Payment received for booking " + pay.get("booking_number") + ". Looking for a nearby delivery partner.");
                         if (dispatchService != null) {
                             try {
-                                dispatchService.dispatchBooking(bookingId);
+                                dispatchService.dispatchBooking(bookingId, null);
                             } catch (Exception ignored) {
                                 // Non-fatal
                             }

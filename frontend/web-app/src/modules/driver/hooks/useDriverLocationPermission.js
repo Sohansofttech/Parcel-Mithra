@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const VALID_STATES = new Set(['granted', 'prompt', 'denied']);
 
@@ -6,15 +6,16 @@ function isGeolocationSupported() {
   return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
 }
 
-export function useDriverLocationPermission({ trackLive = false } = {}) {
+export function useDriverLocationPermission({ trackLive = false, onLocationSample } = {}) {
   const supported = isGeolocationSupported();
   const [permissionState, setPermissionState] = useState(
     supported ? 'unknown' : 'unsupported'
   );
   const [isRequesting, setIsRequesting] = useState(false);
   const [lastLocationAt, setLastLocationAt] = useState(null);
-  const [latestCoords, setLatestCoords] = useState(null);
   const [error, setError] = useState(null);
+  const sampleCallbackRef = useRef(onLocationSample);
+  sampleCallbackRef.current = onLocationSample;
 
   useEffect(() => {
     if (!isGeolocationSupported()) {
@@ -73,16 +74,8 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
           setIsRequesting(false);
           setPermissionState('granted');
           setLastLocationAt(new Date().toISOString());
-          if (position?.coords && typeof position.coords.latitude === 'number' && typeof position.coords.longitude === 'number') {
-            setLatestCoords({
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              headingDeg: typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) ? position.coords.heading : null,
-              speedKmph: typeof position.coords.speed === 'number' && Number.isFinite(position.coords.speed) && position.coords.speed >= 0
-                ? Math.round(position.coords.speed * 3.6 * 100) / 100
-                : null,
-              accuracyM: typeof position.coords.accuracy === 'number' && Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
-            });
+          if (position?.coords && typeof sampleCallbackRef.current === 'function') {
+            sampleCallbackRef.current(position.coords);
           }
           resolve('granted');
         },
@@ -125,18 +118,10 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
         setLastLocationAt(new Date().toISOString());
-        if (position?.coords && typeof position.coords.latitude === 'number' && typeof position.coords.longitude === 'number') {
-          setLatestCoords({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            headingDeg: typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) ? position.coords.heading : null,
-            speedKmph: typeof position.coords.speed === 'number' && Number.isFinite(position.coords.speed) && position.coords.speed >= 0
-              ? Math.round(position.coords.speed * 3.6 * 100) / 100
-              : null,
-            accuracyM: typeof position.coords.accuracy === 'number' && Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
-          });
-        }
         setError(null);
+        if (position?.coords && typeof sampleCallbackRef.current === 'function') {
+          sampleCallbackRef.current(position.coords);
+        }
       },
       (geoError) => {
         if (geoError?.code === 1) {
@@ -158,7 +143,6 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
     isSupported: supported,
     isRequesting,
     lastLocationAt,
-    latestCoords,
     error,
     requestPermission,
   };

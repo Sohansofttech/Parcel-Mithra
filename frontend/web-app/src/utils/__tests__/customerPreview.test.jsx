@@ -475,6 +475,10 @@ describe('Customer Portal Integrated Pages', () => {
     vi.spyOn(customerService, 'getBookings').mockResolvedValue({
       data: { items: sampleItems, totalElements: 2, totalPages: 1, hasNext: false, hasPrevious: false },
     });
+    vi.spyOn(customerService, 'getBookingTracking').mockResolvedValue({
+      data: { ...sampleItems[0], events: [], latestLocation: null },
+      isDemo: false,
+    });
 
     render(
       <AuthContext.Provider
@@ -514,8 +518,8 @@ describe('Customer Portal Integrated Pages', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Displays verified booking status/i)).toBeTruthy();
       expect(screen.getByText('In Transit')).toBeTruthy();
+      expect(screen.getByText(/Driver GPS location is not yet available/i)).toBeTruthy();
     });
   });
 

@@ -1,13 +1,11 @@
 package com.logistics.platform.driver.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.dispatch.dto.DispatchResultResponse;
 import com.logistics.platform.dispatch.service.DispatchService;
 import com.logistics.platform.driver.dto.DeclineOfferRequest;
-import com.logistics.platform.notification.service.CustomerNotificationService;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverOfferDto;
 import com.logistics.platform.driver.dto.DriverOfferStopDto;
@@ -18,15 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,9 +27,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * PostgreSQL-backed driver dispatch offer service with pessimistic row locking
- * to prevent double-accept races, enforce KYC/ONLINE/COD-block guards, and
- * generate hashed pickup OTPs.
+ * Member 2 Driver Portal offer compatibility adapter.
+ * Delegates all offer acceptance and decline mutations to the canonical {@link DispatchService}
+ * while preserving {@link DriverOfferDto} and {@link DriverActiveTripDto} read projections.
  */
 public class PostgresDriverOfferService implements DriverOfferService {
 
@@ -54,33 +47,16 @@ public class PostgresDriverOfferService implements DriverOfferService {
             BookingStatus.REQUESTED.name(),
             BookingStatus.SEARCHING_DRIVER.name()
     );
-    private static final String ACTIVE_TRIP_STATUSES_SQL =
-            "('" + BookingStatus.DRIVER_ASSIGNED.name() + "', '"
-                    + BookingStatus.DRIVER_ARRIVED_PICKUP.name() + "', '"
-                    + BookingStatus.LOADING.name() + "', '"
-                    + BookingStatus.IN_TRANSIT.name() + "', '"
-                    + BookingStatus.ARRIVED_DROP.name() + "')";
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper objectMapper;
     private final DispatchService dispatchService;
-    private final SecureRandom secureRandom = new SecureRandom();
 
-    public PostgresDriverOfferService(DataSource dataSource, ObjectMapper objectMapper) {
-        this(new JdbcTemplate(dataSource), objectMapper, null);
+    public PostgresDriverOfferService(DataSource dataSource, DispatchService dispatchService) {
+        this(new JdbcTemplate(dataSource), dispatchService);
     }
 
-    public PostgresDriverOfferService(DataSource dataSource, ObjectMapper objectMapper, DispatchService dispatchService) {
-        this(new JdbcTemplate(dataSource), objectMapper, dispatchService);
-    }
-
-    public PostgresDriverOfferService(JdbcTemplate jdbc, ObjectMapper objectMapper) {
-        this(jdbc, objectMapper, null);
-    }
-
-    public PostgresDriverOfferService(JdbcTemplate jdbc, ObjectMapper objectMapper, DispatchService dispatchService) {
+    public PostgresDriverOfferService(JdbcTemplate jdbc, DispatchService dispatchService) {
         this.jdbc = jdbc;
-        this.objectMapper = objectMapper;
         this.dispatchService = dispatchService;
     }
 
@@ -121,275 +97,17 @@ public class PostgresDriverOfferService implements DriverOfferService {
     @Override
     @Transactional
     public DriverActiveTripDto acceptOffer(UUID authenticatedUserId, UUID jobId) {
-        DriverLockRow driver = lockDriverProfile(authenticatedUserId);
-
-        if (!"APPROVED".equals(driver.kycStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "KYC_NOT_APPROVED",
-                    "KYC verification must be APPROVED before accepting delivery offers."
-            );
-        }
-        if (!"ONLINE".equals(driver.availabilityStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "DRIVER_NOT_ONLINE",
-                    "Driver must be ONLINE to accept delivery offers (current status: " + driver.availabilityStatus() + ")."
-            );
-        }
-
-        Long activeCountObj = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM public.bookings WHERE driver_id = ? AND status IN " + ACTIVE_TRIP_STATUSES_SQL,
-                Long.class,
-                driver.driverId()
-        );
-        if (activeCountObj != null && activeCountObj > 0) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "ACTIVE_TRIP_IN_PROGRESS",
-                    "Complete or cancel your active trip before accepting another offer."
-            );
-        }
-
-        AssignmentLockRow assignment = lockAssignment(jobId, driver.driverId());
-        if (assignment.expired() || "EXPIRED".equals(assignment.assignmentStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "OFFER_EXPIRED",
-                    "Job offer has expired and can no longer be accepted."
-            );
-        }
-        if (!"OFFERED".equals(assignment.assignmentStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "OFFER_NOT_AVAILABLE",
-                    "Job offer is no longer available (" + assignment.assignmentStatus() + ")."
-            );
-        }
-
-        BookingLockRow booking = lockBooking(assignment.bookingId());
-        if (booking.driverId() != null || !ACCEPTABLE_BOOKING_STATUSES.contains(booking.status())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "BOOKING_ALREADY_ASSIGNED",
-                    "Booking has already been assigned or is no longer open for dispatch."
-            );
-        }
-
-        String paymentMethod = loadLatestPaymentMethod(booking.id());
-        if (driver.cashJobsBlocked() && "CASH_ON_DELIVERY".equals(paymentMethod)) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "CASH_JOBS_BLOCKED",
-                    "Cash-on-delivery orders are blocked until unpaid cash commission is settled."
-            );
-        }
-
-        UUID vehicleId = assignment.vehicleId() != null ? assignment.vehicleId() : resolveActiveVehicleId(driver.driverId());
-        String pickupOtp = String.format(Locale.ROOT, "%04d", 1000 + secureRandom.nextInt(9000));
-        String pickupOtpHash = sha256Hex(pickupOtp);
-
-        jdbc.update(
-                "UPDATE public.driver_assignments " +
-                        "SET assignment_status = 'ACCEPTED', vehicle_id = COALESCE(vehicle_id, ?), responded_at = NOW() " +
-                        "WHERE id = ?",
-                vehicleId,
-                assignment.id()
-        );
-
-        jdbc.update(
-                "UPDATE public.driver_assignments " +
-                        "SET assignment_status = 'EXPIRED', responded_at = COALESCE(responded_at, NOW()) " +
-                        "WHERE booking_id = ? AND id <> ? AND assignment_status = 'OFFERED'",
-                booking.id(),
-                assignment.id()
-        );
-
-        jdbc.update(
-                "UPDATE public.bookings " +
-                        "SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status, " +
-                        "pickup_otp_hash = ?, started_at = COALESCE(started_at, NOW()) " +
-                        "WHERE id = ?",
-                driver.driverId(),
-                vehicleId,
-                pickupOtpHash,
-                booking.id()
-        );
-
-        jdbc.update(
-                "UPDATE public.driver_profiles SET availability_status = 'ON_TRIP'::public.driver_availability WHERE id = ?",
-                driver.driverId()
-        );
-
-        jdbc.update(
-                "INSERT INTO public.booking_status_history (booking_id, from_status, to_status, changed_by, reason) " +
-                        "VALUES (?, ?::public.booking_status, 'DRIVER_ASSIGNED'::public.booking_status, ?, ?)",
-                booking.id(),
-                booking.status(),
-                authenticatedUserId,
-                "Driver accepted delivery offer"
-        );
-
-        jdbc.update(
-                "INSERT INTO public.dispatch_events (booking_id, assignment_id, event_type, payload, created_by) " +
-                        "VALUES (?, ?, 'OFFER_ACCEPTED', ?::jsonb, ?)",
-                booking.id(),
-                assignment.id(),
-                toJson(Map.of(
-                        "driverId", driver.driverId().toString(),
-                        "assignmentId", assignment.id().toString()
-                )),
-                authenticatedUserId
-        );
-
-        if (booking.customerUserId() != null) {
-            String bookingRef = booking.bookingNumber() != null ? booking.bookingNumber() : booking.id().toString();
-            CustomerNotificationService.insertInApp(
-                    jdbc, booking.customerUserId(), booking.id(), "BOOKING",
-                    "Delivery Partner Assigned — " + bookingRef,
-                    "A verified delivery partner has accepted your booking " + bookingRef + " and is preparing for pickup."
-            );
-            jdbc.update(
-                    "INSERT INTO public.notifications (" +
-                            "recipient_id, booking_id, channel, category, title, body, metadata" +
-                            ") VALUES (?, ?, 'IN_APP', 'PICKUP_OTP', ?, ?, ?::jsonb)",
-                    booking.customerUserId(),
-                    booking.id(),
-                    "Pickup verification code for " + bookingRef,
-                    "Share Pickup Code " + pickupOtp + " with your delivery partner when they arrive at pickup.",
-                    toJson(Map.of(
-                            "bookingNumber", bookingRef,
-                            "pickupOtp", pickupOtp
-                    ))
-            );
-        }
-
-        return loadActiveTripByBookingId(booking.id(), driver.driverId());
+        DispatchResultResponse result = dispatchService.acceptOffer(jobId, authenticatedUserId);
+        UUID driverId = resolveDriverProfileId(authenticatedUserId);
+        return loadActiveTripByBookingId(result.bookingId(), driverId);
     }
 
     @Override
     @Transactional
     public DriverOfferDto declineOffer(UUID authenticatedUserId, UUID jobId, DeclineOfferRequest request) {
-        UUID driverId = resolveDriverProfileId(authenticatedUserId);
-        AssignmentLockRow assignment = lockAssignment(jobId, driverId);
-
-        if (assignment.expired() || "EXPIRED".equals(assignment.assignmentStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "OFFER_EXPIRED",
-                    "Job offer has already expired."
-            );
-        }
-        if (!"OFFERED".equals(assignment.assignmentStatus())) {
-            throw new ApiException(
-                    HttpStatus.CONFLICT,
-                    "OFFER_NOT_AVAILABLE",
-                    "Only OFFERED jobs can be declined (current status: " + assignment.assignmentStatus() + ")."
-            );
-        }
-
-        String reason = request != null ? trimToNull(request.reason()) : null;
-        String effectiveReason = reason != null ? reason : "Declined by driver";
-
-        jdbc.update(
-                "UPDATE public.driver_assignments " +
-                        "SET assignment_status = 'REJECTED', responded_at = NOW(), notes = ? " +
-                        "WHERE id = ?",
-                effectiveReason,
-                assignment.id()
-        );
-
-        jdbc.update(
-                "INSERT INTO public.dispatch_events (booking_id, assignment_id, event_type, payload, created_by) " +
-                        "VALUES (?, ?, 'OFFER_DECLINED', ?::jsonb, ?)",
-                assignment.bookingId(),
-                assignment.id(),
-                toJson(Map.of(
-                        "driverId", driverId.toString(),
-                        "reason", effectiveReason
-                )),
-                authenticatedUserId
-        );
-
-        if (dispatchService != null) {
-            try {
-                dispatchService.dispatchBooking(assignment.bookingId());
-            } catch (Exception ignored) {
-                // Next scheduled retry will handle dispatch without failing the decline transaction
-            }
-        }
-
+        String reason = request != null ? request.reason() : null;
+        dispatchService.declineOffer(jobId, reason, authenticatedUserId);
         return getOffer(authenticatedUserId, jobId);
-    }
-
-    private DriverLockRow lockDriverProfile(UUID userId) {
-        List<DriverLockRow> rows = jdbc.query(
-                "SELECT id, kyc_status::TEXT AS kyc_status, availability_status::TEXT AS availability_status, cash_jobs_blocked " +
-                        "FROM public.driver_profiles WHERE user_id = ? FOR UPDATE",
-                (rs, i) -> new DriverLockRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("kyc_status"),
-                        rs.getString("availability_status"),
-                        rs.getBoolean("cash_jobs_blocked")
-                ),
-                userId
-        );
-        if (rows.isEmpty()) {
-            throw new ResourceNotFoundException("Driver profile not found for authenticated user.");
-        }
-        return rows.getFirst();
-    }
-
-    private AssignmentLockRow lockAssignment(UUID jobId, UUID driverId) {
-        List<AssignmentLockRow> rows = jdbc.query(
-                "SELECT id, booking_id, vehicle_id, assignment_status, " +
-                        "(expires_at IS NOT NULL AND expires_at <= NOW()) AS expired " +
-                        "FROM public.driver_assignments WHERE id = ? AND driver_id = ? FOR UPDATE",
-                (rs, i) -> new AssignmentLockRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("booking_id", UUID.class),
-                        rs.getObject("vehicle_id", UUID.class),
-                        rs.getString("assignment_status"),
-                        rs.getBoolean("expired")
-                ),
-                jobId,
-                driverId
-        );
-        if (rows.isEmpty()) {
-            throw new ResourceNotFoundException("Job offer not found: " + jobId);
-        }
-        return rows.getFirst();
-    }
-
-    private BookingLockRow lockBooking(UUID bookingId) {
-        List<BookingLockRow> rows = jdbc.query(
-                "SELECT b.id, cp.user_id AS customer_user_id, b.booking_number, b.status::TEXT AS status, b.driver_id " +
-                        "FROM public.bookings b " +
-                        "LEFT JOIN public.customer_profiles cp ON cp.id = b.customer_id " +
-                        "WHERE b.id = ? FOR UPDATE OF b",
-                (rs, i) -> new BookingLockRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("customer_user_id", UUID.class),
-                        rs.getString("booking_number"),
-                        rs.getString("status"),
-                        rs.getObject("driver_id", UUID.class)
-                ),
-                bookingId
-        );
-        if (rows.isEmpty()) {
-            throw new ResourceNotFoundException("Booking not found: " + bookingId);
-        }
-        return rows.getFirst();
-    }
-
-    private String loadLatestPaymentMethod(UUID bookingId) {
-        List<String> methods = jdbc.query(
-                "SELECT payment_method::TEXT AS payment_method " +
-                        "FROM public.payments WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1",
-                (rs, i) -> rs.getString("payment_method"),
-                bookingId
-        );
-        return methods.isEmpty() ? null : methods.getFirst();
     }
 
     private UUID resolveDriverProfileId(UUID userId) {
@@ -677,32 +395,6 @@ public class PostgresDriverOfferService implements DriverOfferService {
             return stop.addressLine();
         }
         return fallback;
-    }
-
-    private String toJson(Map<String, Object> payload) {
-        try {
-            return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Failed to serialize dispatch event payload", ex);
-        }
-    }
-
-    private static String sha256Hex(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 unavailable", ex);
-        }
-    }
-
-    private static String trimToNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static Instant toInstant(Timestamp ts) {

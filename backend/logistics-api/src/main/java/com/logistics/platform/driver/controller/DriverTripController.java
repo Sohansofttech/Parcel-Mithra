@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
-@RestController
+@RestController("driverTripController")
 @RequestMapping(ApiConstants.API_V1_PREFIX + "/driver/trips")
 @PreAuthorize("hasAnyRole('DRIVER', 'SUPER_ADMIN')")
 @Tag(name = "Driver Trips & POD", description = "Active delivery trip execution, Pickup OTP verification, Proof of Delivery, and trip history APIs")

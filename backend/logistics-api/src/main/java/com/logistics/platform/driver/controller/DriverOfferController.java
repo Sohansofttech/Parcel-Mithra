@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
-@RestController
+@RestController("driverOfferController")
 @RequestMapping(ApiConstants.API_V1_PREFIX + "/driver/offers")
 @PreAuthorize("hasAnyRole('DRIVER', 'SUPER_ADMIN')")
 @Tag(name = "Driver Job Offers", description = "Driver delivery job offers, details, atomic accept, and decline APIs")

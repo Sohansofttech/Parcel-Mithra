@@ -225,7 +225,7 @@ public class PostgresBookingService implements BookingService {
 
         if (dispatchService != null) {
             try {
-                dispatchService.dispatchBooking(header.id());
+                dispatchService.dispatchBooking(header.id(), null);
             } catch (Exception ignored) {
                 // Keep newly created booking intact; scheduler/retry handles dispatch if unavailable
             }

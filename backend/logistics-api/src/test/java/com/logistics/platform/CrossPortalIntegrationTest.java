@@ -7,8 +7,11 @@ import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.service.DriverOfferService;
 import com.logistics.platform.driver.service.DriverTripService;
 import com.logistics.platform.payment.service.PaymentService;
-import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest.DriverLocationAckDto;
-import com.logistics.platform.tracking.service.DriverTrackingService;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.AssignedDriverSummary;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.LatestLocationView;
+import com.logistics.platform.tracking.dto.LocationAckResponse;
+import com.logistics.platform.tracking.service.TrackingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -62,7 +65,7 @@ class CrossPortalIntegrationTest {
     private DriverTripService driverTripService;
 
     @MockitoBean
-    private DriverTrackingService driverTrackingService;
+    private TrackingService trackingService;
 
     @MockitoBean
     private PaymentService paymentService;
@@ -82,30 +85,20 @@ class CrossPortalIntegrationTest {
                         .with(roleJwt(DRIVER_USER_ID, "DRIVER")))
                 .andExpect(status().isForbidden());
 
-        when(bookingService.getCustomerBookingTracking(eq(BOOKING_ID), eq(CUSTOMER_USER_ID)))
-                .thenReturn(new CustomerBookingTrackingDto(
+        when(trackingService.getCustomerTracking(eq(BOOKING_ID), eq(CUSTOMER_USER_ID), eq(false)))
+                .thenReturn(new CustomerTrackingResponse(
                         BOOKING_ID,
                         "PM-20261230-E2E1",
                         "IN_TRANSIT",
                         "SCOOTER",
-                        "Arjun Kumar",
-                        "******4321",
-                        "****9012",
-                        "Indiranagar, Bengaluru",
-                        12.9784,
-                        77.6408,
-                        "Koramangala, Bengaluru",
-                        12.9352,
-                        77.6245,
-                        12.9560,
-                        77.6320,
-                        BigDecimal.valueOf(24.5),
-                        14,
                         BigDecimal.valueOf(5.8),
+                        14,
                         Instant.now(),
-                        false,
-                        "POLLING",
-                        15
+                        null,
+                        new AssignedDriverSummary("Arjun Kumar", BigDecimal.valueOf(4.8), "****9012", "Honda", "Activa"),
+                        List.of(),
+                        List.of(),
+                        new LatestLocationView(12.9560, 77.6320, null, BigDecimal.valueOf(24.5), BigDecimal.valueOf(8.0), Instant.now())
                 ));
 
         mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/customers/bookings/" + BOOKING_ID + "/tracking")
@@ -113,11 +106,9 @@ class CrossPortalIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.bookingNumber").value("PM-20261230-E2E1"))
-                .andExpect(jsonPath("$.data.agentPhoneMasked").value("******4321"))
-                .andExpect(jsonPath("$.data.vehicleRegistrationMasked").value("****9012"))
-                .andExpect(jsonPath("$.data.trackingMode").value("POLLING"))
-                .andExpect(jsonPath("$.data.recommendedPollSeconds").value(15))
-                .andExpect(jsonPath("$.data.staleLocation").value(false));
+                .andExpect(jsonPath("$.data.driver.driverName").value("Arjun Kumar"))
+                .andExpect(jsonPath("$.data.driver.vehicleRegistrationNumber").value("****9012"))
+                .andExpect(jsonPath("$.data.latestLocation.latitude").value(12.9560));
     }
 
     @Test
@@ -143,8 +134,8 @@ class CrossPortalIntegrationTest {
                         .content(payload))
                 .andExpect(status().isForbidden());
 
-        when(driverTrackingService.recordDriverLocation(eq(DRIVER_USER_ID), any()))
-                .thenReturn(new DriverLocationAckDto(UUID.randomUUID(), BOOKING_ID, Instant.now()));
+        when(trackingService.recordLocation(eq(BOOKING_ID), any(), eq(DRIVER_USER_ID)))
+                .thenReturn(new LocationAckResponse(UUID.randomUUID(), BOOKING_ID, true, false, Instant.now()));
 
         mockMvc.perform(post(ApiConstants.API_V1_PREFIX + "/tracking/driver-location")
                         .with(roleJwt(DRIVER_USER_ID, "DRIVER"))

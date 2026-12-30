@@ -4,30 +4,76 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { DRIVER_AVAILABILITY, KYC_STATUS } from '@/constants/appConstants';
 import * as driverProfileService from '@/services/driver/driverProfileService';
+import * as driverJobService from '@/services/driver/driverJobService';
+import { reportDriverLocation } from '@/services/driver/driverTrackingService';
 import { useNetworkStatus } from '@/modules/driver/hooks/useNetworkStatus';
 import { useDriverLocationPermission } from '@/modules/driver/hooks/useDriverLocationPermission';
 
 const DriverPortalContext = createContext(null);
+const GPS_PUBLISH_MIN_INTERVAL_MS = 10000;
 
 export function DriverPortalProvider({ children }) {
   const [profile, setProfile] = useState(null);
-  const [isSampleData, setIsSampleData] = useState(false);
+  const [activeTripId, setActiveTripId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [updatingAvailability, setUpdatingAvailability] = useState(false);
   const [updatingServiceAreas, setUpdatingServiceAreas] = useState(false);
+  const lastPublishedAtRef = useRef(0);
 
   const networkStatus = useNetworkStatus();
   const availabilityStatus =
     profile?.availabilityStatus || DRIVER_AVAILABILITY.OFFLINE;
+
+  const handleLocationSample = useCallback(
+    (coords) => {
+      if (!activeTripId || !networkStatus.isOnline || !coords) {
+        return;
+      }
+      const lat = Number(coords.latitude);
+      const lng = Number(coords.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastPublishedAtRef.current < GPS_PUBLISH_MIN_INTERVAL_MS) {
+        return;
+      }
+      lastPublishedAtRef.current = now;
+
+      reportDriverLocation({
+        bookingId: activeTripId,
+        latitude: lat,
+        longitude: lng,
+        headingDeg:
+          coords.heading !== null && coords.heading !== undefined && Number.isFinite(coords.heading)
+            ? Number(coords.heading)
+            : null,
+        speedKmph:
+          coords.speed !== null && coords.speed !== undefined && Number.isFinite(coords.speed)
+            ? Number((coords.speed * 3.6).toFixed(2))
+            : null,
+        accuracyM:
+          coords.accuracy !== null && coords.accuracy !== undefined && Number.isFinite(coords.accuracy)
+            ? Number(coords.accuracy)
+            : null,
+      }).catch(() => {
+        // Non-fatal telemetry failure should not interrupt active trip UI.
+      });
+    },
+    [activeTripId, networkStatus.isOnline]
+  );
+
   const locationState = useDriverLocationPermission({
     trackLive:
       availabilityStatus !== DRIVER_AVAILABILITY.OFFLINE &&
       networkStatus.isOnline,
+    onLocationSample: handleLocationSample,
   });
 
   const refreshProfile = useCallback(async () => {
@@ -36,7 +82,16 @@ export function DriverPortalProvider({ children }) {
     try {
       const response = await driverProfileService.getProfile();
       setProfile(response.data);
-      setIsSampleData(Boolean(response.isSampleData));
+      if (response.data?.availabilityStatus === DRIVER_AVAILABILITY.ON_TRIP) {
+        try {
+          const tripRes = await driverJobService.getActiveTrip();
+          setActiveTripId(tripRes?.data?.id || null);
+        } catch {
+          setActiveTripId(null);
+        }
+      } else {
+        setActiveTripId(null);
+      }
       return response;
     } catch (err) {
       setError(err);
@@ -86,7 +141,6 @@ export function DriverPortalProvider({ children }) {
       try {
         const response = await driverProfileService.updateAvailability(nextStatus);
         setProfile(response.data);
-        setIsSampleData(Boolean(response.isSampleData));
         return response;
       } finally {
         setUpdatingAvailability(false);
@@ -100,7 +154,6 @@ export function DriverPortalProvider({ children }) {
     try {
       const response = await driverProfileService.updateServiceAreas(payload);
       setProfile(response.data);
-      setIsSampleData(Boolean(response.isSampleData));
       return response;
     } finally {
       setUpdatingServiceAreas(false);
@@ -110,19 +163,20 @@ export function DriverPortalProvider({ children }) {
   const updateProfile = useCallback(async (payload) => {
     const response = await driverProfileService.updateProfile(payload);
     setProfile(response.data);
-    setIsSampleData(Boolean(response.isSampleData));
     return response;
   }, []);
 
   const value = useMemo(
     () => ({
       profile,
+      activeTripId,
+      setActiveTripId,
       availabilityStatus:
         profile?.availabilityStatus || DRIVER_AVAILABILITY.OFFLINE,
       serviceAreas: profile?.serviceAreas || [],
       serviceRadiusKm: profile?.serviceRadiusKm ?? 5,
       kycStatus: profile?.kycStatus || KYC_STATUS.NOT_SUBMITTED,
-      isSampleData,
+      isSampleData: false,
       loading,
       error,
       updatingAvailability,
@@ -143,7 +197,7 @@ export function DriverPortalProvider({ children }) {
     }),
     [
       profile,
-      isSampleData,
+      activeTripId,
       loading,
       error,
       updatingAvailability,

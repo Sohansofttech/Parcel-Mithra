@@ -2,12 +2,16 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOOKING_STATUS } from '@/constants/appConstants';
+import {
+  BOOKING_STATUS,
+  DRIVER_AVAILABILITY,
+  KYC_STATUS,
+} from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import { DriverActiveTripPage } from '@/modules/driver/DriverActiveTripPage';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverJobService from '@/services/driver/driverJobService';
-import { resetDriverSampleStore } from '@/services/driver/driverMockData';
 
 function renderDriverJobRoutes(initialEntry) {
   return render(
@@ -36,8 +40,105 @@ describe('DriverJobActionsAndTrip integration checks', () => {
     'geolocation'
   );
 
+  let offersState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    offersState = [
+      {
+        id: 'offer-blr-901',
+        bookingId: 'bkg-901',
+        bookingNumber: 'PM-BLR-2026-9012',
+        status: BOOKING_STATUS.SEARCHING_DRIVER,
+        offerStatus: 'AVAILABLE',
+        vehicleCategory: 'TWO_WHEELER',
+        city: 'Bengaluru',
+        pickupArea: 'Indiranagar',
+        dropArea: 'Koramangala',
+        goodsDescription: 'Sealed parcel',
+        estimatedWeightKg: 2.5,
+        estimatedDistanceKm: 6.4,
+        estimatedDurationMin: 22,
+        estimatedFareInr: 148,
+        estimatedPayoutInr: 125.8,
+        paymentMethod: 'RAZORPAY_UPI',
+        currency: 'INR',
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      },
+      {
+        id: 'offer-blr-902',
+        bookingId: 'bkg-902',
+        bookingNumber: 'PM-BLR-2026-9015',
+        status: BOOKING_STATUS.SEARCHING_DRIVER,
+        offerStatus: 'AVAILABLE',
+        vehicleCategory: 'TWO_WHEELER',
+        city: 'Bengaluru',
+        pickupArea: 'HSR Layout',
+        dropArea: 'BTM Layout',
+        goodsDescription: 'Bakery box',
+        estimatedWeightKg: 4.0,
+        estimatedDistanceKm: 4.5,
+        estimatedDurationMin: 18,
+        estimatedFareInr: 120,
+        estimatedPayoutInr: 102,
+        paymentMethod: 'RAZORPAY_UPI',
+        currency: 'INR',
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      },
+      {
+        id: 'offer-blr-899',
+        bookingId: 'bkg-899',
+        bookingNumber: 'PM-BLR-2026-8999',
+        status: BOOKING_STATUS.EXPIRED,
+        offerStatus: 'EXPIRED',
+        vehicleCategory: 'TWO_WHEELER',
+        city: 'Bengaluru',
+        pickupArea: 'Whitefield',
+        dropArea: 'Marathahalli',
+        goodsDescription: 'Books',
+        estimatedWeightKg: 1.5,
+        estimatedDistanceKm: 5.0,
+        estimatedDurationMin: 20,
+        estimatedFareInr: 110,
+        estimatedPayoutInr: 93.5,
+        paymentMethod: 'RAZORPAY_UPI',
+        currency: 'INR',
+        expiresAt: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    vi.spyOn(driverProfileService, 'getProfile').mockResolvedValue({
+      data: {
+        id: 'drv-1',
+        fullName: 'Karthik Gowda',
+        operatingCity: 'Bengaluru',
+        kycStatus: KYC_STATUS.APPROVED,
+        availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      },
+      isSampleData: false,
+    });
+    vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
+      data: null,
+      isSampleData: false,
+    });
+    vi.spyOn(driverJobService, 'listJobOffers').mockImplementation(async (params = {}) => ({
+      data: params.status
+        ? offersState.filter((o) => o.offerStatus === params.status)
+        : [...offersState],
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'declineJob').mockImplementation(async (id, reason) => {
+      offersState = offersState.map((o) =>
+        o.id === id ? { ...o, offerStatus: 'DECLINED', declineReason: reason } : o
+      );
+      return { data: offersState.find((o) => o.id === id), isSampleData: false };
+    });
+    vi.spyOn(driverJobService, 'acceptJob').mockImplementation(async (id) => {
+      offersState = offersState.map((o) =>
+        o.id === id ? { ...o, offerStatus: 'ACCEPTED', status: BOOKING_STATUS.DRIVER_ASSIGNED } : o
+      );
+      return { data: { id: 'bkg-901', bookingNumber: 'PM-BLR-2026-9012' }, isSampleData: false };
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -81,7 +182,6 @@ describe('DriverJobActionsAndTrip integration checks', () => {
 
     expect(await screen.findByText(/PM-BLR-2026-9012/i)).toBeInTheDocument();
 
-    // Check Expired / Declined tab disables buttons
     await user.click(
       screen.getByRole('button', { name: /Expired \/ Declined/i })
     );
@@ -89,7 +189,6 @@ describe('DriverJobActionsAndTrip integration checks', () => {
     expect(screen.getByRole('button', { name: /Accept Job/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Decline$/i })).toBeDisabled();
 
-    // Return to Available tab, decline one, accept the other
     await user.click(
       screen.getByRole('button', { name: /Available Offers/i })
     );
@@ -115,7 +214,7 @@ describe('DriverJobActionsAndTrip integration checks', () => {
     const user = userEvent.setup();
 
     vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValueOnce({
-      isSampleData: true,
+      isSampleData: false,
       data: {
         id: 'trip-strict-1',
         bookingNumber: 'PM-BLR-2026-7777',
@@ -149,7 +248,6 @@ describe('DriverJobActionsAndTrip integration checks', () => {
 
     renderDriverJobRoutes('/driver/active');
 
-    // Only Start Transit to Drop should be shown (no Mark Arrived, no Cancel Trip)
     expect(
       await screen.findByRole('button', { name: /Start Transit to Drop/i })
     ).toBeInTheDocument();
@@ -161,7 +259,7 @@ describe('DriverJobActionsAndTrip integration checks', () => {
     ).not.toBeInTheDocument();
 
     vi.spyOn(driverJobService, 'transitionTripStatus').mockResolvedValueOnce({
-      isSampleData: true,
+      isSampleData: false,
       data: {
         id: 'trip-strict-1',
         bookingNumber: 'PM-BLR-2026-7777',

@@ -22,9 +22,6 @@ import com.logistics.platform.driver.service.UnconfiguredDriverOnboardingService
 import com.logistics.platform.driver.service.UnconfiguredDriverProfileService;
 import com.logistics.platform.driver.service.UnconfiguredDriverSupportService;
 import com.logistics.platform.driver.service.UnconfiguredDriverTripService;
-import com.logistics.platform.tracking.service.DriverTrackingService;
-import com.logistics.platform.tracking.service.PostgresDriverTrackingService;
-import com.logistics.platform.tracking.service.UnconfiguredDriverTrackingService;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,9 +84,6 @@ class DriverServiceWiringTest {
         private DriverTripService driverTripService;
 
         @Autowired
-        private DriverTrackingService driverTrackingService;
-
-        @Autowired
         private DriverEarningsService driverEarningsService;
 
         @Autowired
@@ -104,7 +98,6 @@ class DriverServiceWiringTest {
             assertThat(driverOnboardingService).isInstanceOf(PostgresDriverOnboardingService.class);
             assertThat(driverOfferService).isInstanceOf(PostgresDriverOfferService.class);
             assertThat(driverTripService).isInstanceOf(PostgresDriverTripService.class);
-            assertThat(driverTrackingService).isInstanceOf(PostgresDriverTrackingService.class);
             assertThat(driverEarningsService).isInstanceOf(PostgresDriverEarningsService.class);
             assertThat(driverNotificationService).isInstanceOf(PostgresDriverNotificationService.class);
             assertThat(driverSupportService).isInstanceOf(PostgresDriverSupportService.class);
@@ -130,9 +123,6 @@ class DriverServiceWiringTest {
         private DriverTripService driverTripService;
 
         @Autowired
-        private DriverTrackingService driverTrackingService;
-
-        @Autowired
         private DriverEarningsService driverEarningsService;
 
         @Autowired
@@ -150,7 +140,6 @@ class DriverServiceWiringTest {
             assertThat(driverOnboardingService).isInstanceOf(UnconfiguredDriverOnboardingService.class);
             assertThat(driverOfferService).isInstanceOf(UnconfiguredDriverOfferService.class);
             assertThat(driverTripService).isInstanceOf(UnconfiguredDriverTripService.class);
-            assertThat(driverTrackingService).isInstanceOf(UnconfiguredDriverTrackingService.class);
             assertThat(driverEarningsService).isInstanceOf(UnconfiguredDriverEarningsService.class);
             assertThat(driverNotificationService).isInstanceOf(UnconfiguredDriverNotificationService.class);
             assertThat(driverSupportService).isInstanceOf(UnconfiguredDriverSupportService.class);

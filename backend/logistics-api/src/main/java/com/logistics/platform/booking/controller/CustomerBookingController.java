@@ -83,16 +83,6 @@ public class CustomerBookingController {
         ));
     }
 
-    @GetMapping("/{id}/tracking")
-    @Operation(summary = "Get live tracking snapshot (polling) and masked agent assignment for a customer-owned booking")
-    public ResponseEntity<ApiResponse<CustomerBookingTrackingDto>> getBookingTracking(@PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                bookingService.getCustomerBookingTracking(id, currentUserService.requireUserId()),
-                "Booking tracking retrieved",
-                correlationId()
-        ));
-    }
-
     @PostMapping("/{id}/cancel")
     @Operation(summary = "Cancel a customer booking before driver assignment")
     public ResponseEntity<ApiResponse<BookingResponse>> cancelBooking(

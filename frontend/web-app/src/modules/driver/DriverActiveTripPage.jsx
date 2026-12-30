@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
   ClipboardList,
   ExternalLink,
-  KeyRound,
   LifeBuoy,
   MapPin,
   Navigation,
@@ -16,7 +15,6 @@ import {
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { GoogleDeliveryMap } from '@/components/maps/GoogleDeliveryMap';
 import { BOOKING_STATUS, DRIVER_ROUTES } from '@/constants/appConstants';
 import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
 import { TripProgressStepper } from '@/modules/driver/components/TripProgressStepper';
@@ -30,7 +28,6 @@ import {
   getPrimaryNextTransition,
 } from '@/modules/driver/utils/tripStateMachine';
 import * as driverJobService from '@/services/driver/driverJobService';
-import { publishDriverLocation } from '@/services/driver/driverTrackingService';
 import { formatErrorMessage } from '@/utils/formatters';
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
@@ -48,8 +45,7 @@ function buildGoogleMapsUrl(stop) {
 }
 
 export function DriverActiveTripPage() {
-  const { isOffline, refreshProfile, latestCoords } = useDriverPortal();
-  const lastTelemetrySentRef = useRef(0);
+  const { isOffline, refreshProfile, setActiveTripId } = useDriverPortal();
 
   const [trip, setTrip] = useState(null);
   const [completedTrip, setCompletedTrip] = useState(null);
@@ -59,10 +55,6 @@ export function DriverActiveTripPage() {
   const [transitioning, setTransitioning] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [pickupCode, setPickupCode] = useState('');
-  const [deliveryOtp, setDeliveryOtp] = useState('');
-  const [deliveryOtpBusy, setDeliveryOtpBusy] = useState(false);
-  const [deliveryOtpMsg, setDeliveryOtpMsg] = useState(null);
-  const [deliveryOtpError, setDeliveryOtpError] = useState(null);
 
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -73,38 +65,19 @@ export function DriverActiveTripPage() {
     setError(null);
     try {
       const response = await driverJobService.getActiveTrip();
-      setTrip(response.data || null);
+      const active = response.data || null;
+      setTrip(active);
+      setActiveTripId?.(active?.id || null);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setActiveTripId]);
 
   useEffect(() => {
     loadActiveTrip();
   }, [loadActiveTrip]);
-
-  useEffect(() => {
-    if (!trip?.id || isOffline || !latestCoords) {
-      return;
-    }
-    const now = Date.now();
-    if (now - lastTelemetrySentRef.current < 15000) {
-      return;
-    }
-    lastTelemetrySentRef.current = now;
-    publishDriverLocation({
-      bookingId: trip.id,
-      latitude: latestCoords.latitude,
-      longitude: latestCoords.longitude,
-      headingDeg: latestCoords.headingDeg,
-      speedKmph: latestCoords.speedKmph,
-      accuracyM: latestCoords.accuracyM,
-    }).catch(() => {
-      // Telemetry failures must never disrupt active delivery workflow
-    });
-  }, [trip?.id, isOffline, latestCoords]);
 
   const handleAdvanceStatus = async (nextStatus) => {
     if (!trip) return;
@@ -127,6 +100,7 @@ export function DriverActiveTripPage() {
         metadata
       );
       setTrip(response.data);
+      setActiveTripId?.(response.data?.id || null);
       if (nextStatus === BOOKING_STATUS.LOADING) {
         setPickupCode('');
       }
@@ -134,27 +108,6 @@ export function DriverActiveTripPage() {
       setActionError(formatErrorMessage(err));
     } finally {
       setTransitioning(false);
-    }
-  };
-
-  const handleVerifyDeliveryOtp = async (event) => {
-    event?.preventDefault();
-    if (!trip) return;
-    setDeliveryOtpError(null);
-    setDeliveryOtpMsg(null);
-    if (!/^[0-9]{6}$/.test(deliveryOtp.trim())) {
-      setDeliveryOtpError('Enter the 6-digit Delivery Completion OTP from the customer.');
-      return;
-    }
-    setDeliveryOtpBusy(true);
-    try {
-      await driverJobService.verifyDeliveryOtp(trip.id, deliveryOtp.trim());
-      setDeliveryOtpMsg('Delivery Completion OTP verified. You can now submit Proof of Delivery.');
-      setDeliveryOtp('');
-    } catch (err) {
-      setDeliveryOtpError(formatErrorMessage(err));
-    } finally {
-      setDeliveryOtpBusy(false);
     }
   };
 
@@ -166,6 +119,7 @@ export function DriverActiveTripPage() {
     );
     setCompletedTrip(response.data);
     setTrip(null);
+    setActiveTripId?.(null);
     await refreshProfile();
   };
 
@@ -187,6 +141,7 @@ export function DriverActiveTripPage() {
         { reason: cancelReason.trim() }
       );
       setTrip(null);
+      setActiveTripId?.(null);
       setShowCancelForm(false);
       setCancelReason('');
       await refreshProfile();
@@ -354,11 +309,9 @@ export function DriverActiveTripPage() {
                     placeholder="Enter 4-digit pickup OTP"
                     className="w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tracking-widest text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                   />
-                  {import.meta.env.DEV && trip.pickupOtpHint && (
-                    <span className="text-xs text-slate-600">
-                      Dev preview OTP: <strong className="font-mono">{trip.pickupOtpHint}</strong>
-                    </span>
-                  )}
+                  <span className="text-xs text-slate-600">
+                    Ask the sender for their 4-digit verification OTP (max 5 attempts).
+                  </span>
                 </div>
               </div>
             )}
@@ -453,23 +406,7 @@ export function DriverActiveTripPage() {
         )}
       </section>
 
-      {/* Interactive Route Map + external Google Maps navigation links */}
-      <GoogleDeliveryMap
-        title="Active Trip Route"
-        pickup={
-          pickupStop?.latitude != null
-            ? { latitude: pickupStop.latitude, longitude: pickupStop.longitude, label: pickupStop.addressLine || 'Pickup' }
-            : null
-        }
-        drop={
-          dropStop?.latitude != null
-            ? { latitude: dropStop.latitude, longitude: dropStop.longitude, label: dropStop.addressLine || 'Drop-off' }
-            : null
-        }
-        agent={latestCoords ? { latitude: latestCoords.latitude, longitude: latestCoords.longitude, label: 'Your Location' } : null}
-        heightClass="h-[240px]"
-      />
-
+      {/* Pickup & Drop Stops (External Google Maps link only — never fake live map) */}
       <div className="grid gap-4 md:grid-cols-2">
         {[
           { title: 'Pickup Stop', stop: pickupStop, tone: 'text-emerald-600' },
@@ -522,43 +459,6 @@ export function DriverActiveTripPage() {
           </section>
         ))}
       </div>
-
-      {/* Optional Drop-off Delivery Completion OTP Verification before POD */}
-      {nextTransition?.requiresPod && (
-        <form
-          onSubmit={handleVerifyDeliveryOtp}
-          className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 text-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="flex items-center gap-1.5 font-semibold text-[#0B1F4B]">
-                <KeyRound className="h-3.5 w-3.5 text-[#1E6BFF]" />
-                Delivery Completion OTP (Drop-off Verification)
-              </p>
-              <p className="mt-0.5 text-slate-600">
-                If the customer generated a 6-digit drop-off OTP, verify it here before submitting Proof of Delivery.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              aria-label="Delivery Completion OTP"
-              placeholder="6-digit drop-off OTP"
-              value={deliveryOtp}
-              onChange={(e) => setDeliveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-widest text-slate-900 focus:border-brand-500 focus:outline-none"
-            />
-            <Button type="submit" size="sm" variant="outline" disabled={deliveryOtpBusy || isOffline}>
-              {deliveryOtpBusy ? 'Verifying…' : 'Verify Delivery OTP'}
-            </Button>
-          </div>
-          {deliveryOtpMsg && <p role="status" className="font-medium text-emerald-700">{deliveryOtpMsg}</p>}
-          {deliveryOtpError && <p role="alert" className="font-medium text-rose-700">{deliveryOtpError}</p>}
-        </form>
-      )}
 
       {/* Proof of Delivery Section when ready to complete */}
       {nextTransition?.requiresPod && (

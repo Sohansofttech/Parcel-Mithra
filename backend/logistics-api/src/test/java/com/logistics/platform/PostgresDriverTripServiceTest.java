@@ -1,6 +1,6 @@
 package com.logistics.platform;
 
-import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.driver.dto.DocumentUploadUrlResponse;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverOfferStopDto;
@@ -9,8 +9,10 @@ import com.logistics.platform.driver.dto.PodUploadUrlRequest;
 import com.logistics.platform.driver.dto.SubmitPodRequest;
 import com.logistics.platform.driver.dto.TripTransitionRequest;
 import com.logistics.platform.driver.service.PostgresDriverTripService;
-import com.logistics.platform.driver.service.StorageSignedUrlService;
-import com.logistics.platform.driver.service.StorageSignedUrlService.SignedUploadUrl;
+import com.logistics.platform.tracking.dto.DriverActiveTripResponse;
+import com.logistics.platform.tracking.exception.PickupOtpRejectedException;
+import com.logistics.platform.tracking.service.PodService;
+import com.logistics.platform.tracking.service.TrackingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -18,12 +20,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,19 +39,20 @@ import static org.mockito.Mockito.when;
 class PostgresDriverTripServiceTest {
 
     private JdbcTemplate jdbc;
-    private StorageSignedUrlService storageSignedUrlService;
+    private TrackingService trackingService;
+    private PodService podService;
     private PostgresDriverTripService service;
 
     private final UUID userId = UUID.randomUUID();
     private final UUID driverId = UUID.randomUUID();
-    private final UUID otherDriverId = UUID.randomUUID();
     private final UUID tripId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        storageSignedUrlService = mock(StorageSignedUrlService.class);
-        service = new PostgresDriverTripService(jdbc, storageSignedUrlService);
+        trackingService = mock(TrackingService.class);
+        podService = mock(PodService.class);
+        service = new PostgresDriverTripService(jdbc, trackingService, podService);
     }
 
     @Test
@@ -65,24 +65,26 @@ class PostgresDriverTripServiceTest {
     }
 
     @Test
-    void transitionTripRejectsCrossDriverOwnershipWith403() {
-        stubDriverLookup();
-        stubBookingLock(otherDriverId, "DRIVER_ASSIGNED", null);
+    void transitionTripPropagatesCanonicalForbiddenException() {
+        when(trackingService.transitionTrip(eq(tripId), any(), eq(userId)))
+                .thenThrow(new ForbiddenException("You are not the assigned driver for this booking."));
 
-        ApiException ex = assertThrows(ApiException.class, () ->
+        assertThrows(ForbiddenException.class, () ->
                 service.transitionTrip(userId, tripId, new TripTransitionRequest("HEADING_TO_PICKUP", null, null, null, null)));
-
-        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
-        assertEquals("TRIP_OWNERSHIP_FORBIDDEN", ex.getErrorCode());
     }
 
     @Test
-    void transitionToLoadingRejectsWrongOtpAndAcceptsMatchingOtp() throws Exception {
+    void transitionToLoadingDelegatesToTrackingServiceAndProjectsDto() throws Exception {
         stubDriverLookup();
-        String expectedHash = sha256("4821");
-        stubBookingLock(driverId, "DRIVER_ARRIVED_PICKUP", expectedHash);
+        when(trackingService.transitionTrip(eq(tripId), any(), eq(userId)))
+                .thenThrow(new PickupOtpRejectedException(HttpStatus.BAD_REQUEST, "INVALID_PICKUP_OTP", "Invalid OTP"))
+                .thenReturn(new DriverActiveTripResponse(
+                        tripId, "PM-BLR-9012", "LOADING", List.of("IN_TRANSIT"),
+                        UUID.randomUUID(), "SCOOTER", "Parcel", new BigDecimal("2.00"),
+                        new BigDecimal("5.00"), 15, new BigDecimal("200.00"), "INR", Instant.now(), List.of()
+                ));
 
-        ApiException badOtp = assertThrows(ApiException.class, () ->
+        PickupOtpRejectedException badOtp = assertThrows(PickupOtpRejectedException.class, () ->
                 service.transitionTrip(userId, tripId, new TripTransitionRequest("LOADING", "9999", null, null, null)));
         assertEquals(HttpStatus.BAD_REQUEST, badOtp.getStatus());
         assertEquals("INVALID_PICKUP_OTP", badOtp.getErrorCode());
@@ -100,73 +102,42 @@ class PostgresDriverTripServiceTest {
 
         assertEquals("LOADING", updated.status());
         assertEquals(List.of("IN_TRANSIT"), updated.allowedTransitions());
-        verify(jdbc).update(contains("pickup_otp_verified_at = NOW()"), eq(tripId));
-    }
-
-    @Test
-    void transitionToLoadingLocksOutAfterMaxFailedPickupOtpAttempts() throws Exception {
-        stubDriverLookup();
-        String expectedHash = sha256("4821");
-        stubBookingLock(driverId, "DRIVER_ARRIVED_PICKUP", expectedHash);
-        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(tripId), eq("PICKUP_OTP_FAILED")))
-                .thenReturn((long) PostgresDriverTripService.MAX_PICKUP_OTP_ATTEMPTS - 1L,
-                        (long) PostgresDriverTripService.MAX_PICKUP_OTP_ATTEMPTS);
-
-        ApiException fifthFailure = assertThrows(ApiException.class, () ->
-                service.transitionTrip(userId, tripId, new TripTransitionRequest("LOADING", "0000", null, null, null)));
-        assertEquals(HttpStatus.TOO_MANY_REQUESTS, fifthFailure.getStatus());
-        assertEquals("PICKUP_OTP_ATTEMPTS_EXCEEDED", fifthFailure.getErrorCode());
-
-        ApiException lockedEvenWithValidOtp = assertThrows(ApiException.class, () ->
-                service.transitionTrip(userId, tripId, new TripTransitionRequest("LOADING", "4821", null, null, null)));
-        assertEquals(HttpStatus.TOO_MANY_REQUESTS, lockedEvenWithValidOtp.getStatus());
-        assertEquals("PICKUP_OTP_ATTEMPTS_EXCEEDED", lockedEvenWithValidOtp.getErrorCode());
-    }
-
-    @Test
-    void createPodUploadUrlScopesPathToUserAndValidatesStatus() throws Exception {
-        stubDriverLookup();
-        stubTripHeader("IN_TRANSIT", "RAZORPAY_UPI", new BigDecimal("200.00"));
-        when(storageSignedUrlService.createSignedUploadUrl(eq("booking-attachments"), any(), eq("image/png")))
-                .thenAnswer(inv -> {
-                    String path = inv.getArgument(1);
-                    return new SignedUploadUrl("https://storage.example/upload/" + path, "tok-1", "booking-attachments", path, 300);
-                });
-
-        DocumentUploadUrlResponse res = service.createPodUploadUrl(
-                userId,
-                tripId,
-                new PodUploadUrlRequest("SIGNATURE", "signature.png", "image/png", 1024L)
+        verify(trackingService).transitionTrip(
+                eq(tripId),
+                eq(new com.logistics.platform.tracking.dto.TripTransitionRequest("LOADING", "4821", null, 12.97, 77.64)),
+                eq(userId)
         );
-
-        assertEquals("booking-attachments", res.storageBucket());
-        assertEquals(true, res.storagePath().startsWith(userId + "/pod-" + tripId + "-signature-"));
-        assertEquals("READY", res.status());
     }
 
     @Test
-    void submitPodRejectsCrossDriverStoragePathWith403() throws Exception {
-        stubDriverPodLock(new BigDecimal("0.00"), new BigDecimal("1500.00"));
-        stubBookingLock(driverId, "IN_TRANSIT", null);
-        stubTripHeader("IN_TRANSIT", "RAZORPAY_UPI", new BigDecimal("200.00"));
+    void transitionToLoadingPropagatesLockoutExceptionFromTrackingService() {
+        when(trackingService.transitionTrip(eq(tripId), any(), eq(userId)))
+                .thenThrow(new PickupOtpRejectedException(HttpStatus.TOO_MANY_REQUESTS, "PICKUP_OTP_ATTEMPTS_EXCEEDED", "Locked"));
 
-        UUID otherUserId = UUID.randomUUID();
-        ApiException ex = assertThrows(ApiException.class, () ->
-                service.submitProofOfDelivery(
-                        userId,
-                        tripId,
-                        new SubmitPodRequest("Vikram", "POD-123", "photo.jpg", otherUserId + "/pod.jpg", null, null, false)
-                ));
-        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
-        assertEquals("STORAGE_PATH_FORBIDDEN", ex.getErrorCode());
+        PickupOtpRejectedException locked = assertThrows(PickupOtpRejectedException.class, () ->
+                service.transitionTrip(userId, tripId, new TripTransitionRequest("LOADING", "4821", null, null, null)));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, locked.getStatus());
+        assertEquals("PICKUP_OTP_ATTEMPTS_EXCEEDED", locked.getErrorCode());
     }
 
     @Test
-    void transitionToCancelledByDriverReleasesDriverBackOnline() throws Exception {
+    void createPodUploadUrlDelegatesToCanonicalPodService() {
+        PodUploadUrlRequest req = new PodUploadUrlRequest("SIGNATURE", "signature.png", "image/png", 1024L);
+        DocumentUploadUrlResponse expected = new DocumentUploadUrlResponse(
+                null, "SIGNATURE", "SIGNATURE", "booking-attachments", userId + "/pod.png",
+                "https://storage.example/upload/pod", "tok-1", 300, "signature.png", "image/png",
+                1024L, "READY", null, null);
+        when(podService.createPodUploadUrl(userId, tripId, req)).thenReturn(expected);
+
+        DocumentUploadUrlResponse res = service.createPodUploadUrl(userId, tripId, req);
+
+        assertEquals(expected, res);
+        verify(podService).createPodUploadUrl(userId, tripId, req);
+    }
+
+    @Test
+    void transitionToCancelledByDriverDelegatesToTrackingService() throws Exception {
         stubDriverLookup();
-        stubBookingLock(driverId, "DRIVER_ASSIGNED", null);
-        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(tripId), eq("HEADING_TO_PICKUP")))
-                .thenReturn(0L);
         stubTripHeader("CANCELLED_BY_DRIVER", "RAZORPAY_UPI", new BigDecimal("150.00"));
         stubStops();
         when(jdbc.query(contains("FROM public.booking_status_history"), anyRowMapper(), eq(tripId))).thenReturn(List.of());
@@ -179,118 +150,35 @@ class PostgresDriverTripServiceTest {
         );
 
         assertEquals("CANCELLED_BY_DRIVER", cancelled.status());
-        verify(jdbc).update(contains("availability_status = 'ONLINE'::public.driver_availability"), eq(driverId));
-        verify(jdbc).update(contains("assignment_status = 'UNASSIGNED'"), eq("Customer unreachable"), eq(tripId), eq(driverId));
+        verify(trackingService).transitionTrip(
+                eq(tripId),
+                eq(new com.logistics.platform.tracking.dto.TripTransitionRequest(
+                        "CANCELLED_BY_DRIVER", null, "Customer unreachable", null, null)),
+                eq(userId)
+        );
     }
 
     @Test
-    void submitPodEnforcesCodCashConfirmation() throws Exception {
-        stubDriverPodLock(new BigDecimal("100.00"), new BigDecimal("1500.00"));
-        stubBookingLock(driverId, "IN_TRANSIT", null);
-        stubTripHeader("IN_TRANSIT", "CASH_ON_DELIVERY", new BigDecimal("200.00"));
-
-        ApiException ex = assertThrows(ApiException.class, () ->
-                service.submitProofOfDelivery(
-                        userId,
-                        tripId,
-                        new SubmitPodRequest("Vikram", "POD-123", "photo.jpg", null, null, null, false)
-                ));
-
-        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
-        assertEquals("COD_CASH_CONFIRMATION_REQUIRED", ex.getErrorCode());
-    }
-
-    @Test
-    void submitPodForPrepaidAppendsTripPayoutAndCommissionLedgerEntries() throws Exception {
-        stubDriverPodLock(new BigDecimal("0.00"), new BigDecimal("1500.00"));
-        stubBookingLock(driverId, "IN_TRANSIT", null);
-        stubTripHeader("IN_TRANSIT", "RAZORPAY_UPI", new BigDecimal("200.00"));
-        stubHistoryHeader("RAZORPAY_UPI", new BigDecimal("200.00"));
-        stubStops();
-
-        DriverTripHistoryItemDto completed = service.submitProofOfDelivery(
-                userId,
-                tripId,
-                new SubmitPodRequest("Vikram", "POD-901", "handover.jpg", null, null, null, false)
+    void submitProofOfDeliveryDelegatesToCanonicalPodService() {
+        SubmitPodRequest req = new SubmitPodRequest("Vikram", "POD-901", "handover.jpg", null, null, null, false);
+        DriverTripHistoryItemDto expected = new DriverTripHistoryItemDto(
+                tripId, "PM-101", "COMPLETED", "TWO_WHEELER", "Bengaluru", "Koramangala", "Indiranagar",
+                "Parcels", new BigDecimal("5.00"), new BigDecimal("5.20"), new BigDecimal("200.00"),
+                new BigDecimal("170.00"), "RAZORPAY_UPI", BigDecimal.ZERO, "INR", Instant.now(), null,
+                new DriverTripHistoryItemDto.PodSummaryDto(
+                        "Vikram", "POD-901", "handover.jpg", null, null, false, BigDecimal.ZERO, Instant.now())
         );
+        when(podService.submitProofOfDelivery(userId, tripId, req)).thenReturn(expected);
 
-        assertEquals("COMPLETED", completed.status());
-        verify(jdbc).update(
-                contains("'TRIP_PAYOUT'::public.earning_entry_type"),
-                eq(driverId),
-                eq(tripId),
-                eq(new BigDecimal("200.00")),
-                any()
-        );
-        verify(jdbc).update(
-                contains("'PLATFORM_COMMISSION'::public.earning_entry_type"),
-                eq(driverId),
-                eq(tripId),
-                eq(new BigDecimal("-30.00")),
-                any()
-        );
-        verify(jdbc).update(contains("completed_trips_count = completed_trips_count + 1"), eq(driverId));
-    }
+        DriverTripHistoryItemDto actual = service.submitProofOfDelivery(userId, tripId, req);
 
-    @Test
-    void submitPodForCodUpdatesCashDueAndTriggersBlockWhenLimitReached() throws Exception {
-        stubDriverPodLock(new BigDecimal("1475.00"), new BigDecimal("1500.00"));
-        stubBookingLock(driverId, "IN_TRANSIT", null);
-        stubTripHeader("IN_TRANSIT", "CASH_ON_DELIVERY", new BigDecimal("200.00"));
-        stubHistoryHeader("CASH_ON_DELIVERY", new BigDecimal("200.00"));
-        stubStops();
-
-        DriverTripHistoryItemDto completed = service.submitProofOfDelivery(
-                userId,
-                tripId,
-                new SubmitPodRequest("Vikram", "POD-COD", "handover.jpg", null, null, null, true)
-        );
-
-        assertEquals("COMPLETED", completed.status());
-        verify(jdbc).update(
-                contains("'PLATFORM_COMMISSION'::public.earning_entry_type"),
-                eq(driverId),
-                eq(tripId),
-                eq(new BigDecimal("-30.00")),
-                any()
-        );
-        verify(jdbc).update(
-                contains("cash_due_inr = ?, cash_jobs_blocked = ?"),
-                eq(new BigDecimal("1505.00")),
-                eq(true),
-                eq(driverId)
-        );
+        assertEquals(expected, actual);
+        verify(podService).submitProofOfDelivery(userId, tripId, req);
     }
 
     private void stubDriverLookup() {
         when(jdbc.query(contains("SELECT id FROM public.driver_profiles WHERE user_id = ?"), anyRowMapper(), eq(userId)))
                 .thenReturn(List.of(driverId));
-    }
-
-    private void stubDriverPodLock(BigDecimal cashDue, BigDecimal cashLimit) {
-        when(jdbc.query(contains("SELECT id, cash_due_inr, cash_due_limit_inr FROM public.driver_profiles WHERE user_id = ? FOR UPDATE"), anyRowMapper(), eq(userId)))
-                .thenAnswer(inv -> {
-                    RowMapper<?> mapper = inv.getArgument(1);
-                    ResultSet rs = mock(ResultSet.class);
-                    when(rs.getObject("id", UUID.class)).thenReturn(driverId);
-                    when(rs.getBigDecimal("cash_due_inr")).thenReturn(cashDue);
-                    when(rs.getBigDecimal("cash_due_limit_inr")).thenReturn(cashLimit);
-                    return List.of(mapper.mapRow(rs, 0));
-                });
-    }
-
-    private void stubBookingLock(UUID ownerDriverId, String status, String otpHash) {
-        when(jdbc.query(contains("SELECT id, driver_id, status::TEXT AS status, pickup_otp_hash"), anyRowMapper(), eq(tripId)))
-                .thenAnswer(inv -> {
-                    RowMapper<?> mapper = inv.getArgument(1);
-                    ResultSet rs = mock(ResultSet.class);
-                    when(rs.getObject("id", UUID.class)).thenReturn(tripId);
-                    when(rs.getObject("driver_id", UUID.class)).thenReturn(ownerDriverId);
-                    when(rs.getString("status")).thenReturn(status);
-                    when(rs.getString("pickup_otp_hash")).thenReturn(otpHash);
-                    when(rs.getTimestamp("started_at")).thenReturn(Timestamp.from(Instant.now()));
-                    return List.of(mapper.mapRow(rs, 0));
-                });
     }
 
     private void stubTripHeader(String status, String paymentMethod, BigDecimal fareInr) throws Exception {
@@ -318,47 +206,12 @@ class PostgresDriverTripServiceTest {
                 });
     }
 
-    private void stubHistoryHeader(String paymentMethod, BigDecimal fareInr) throws Exception {
-        when(jdbc.query(contains("LEFT JOIN public.delivery_proofs dpod"), anyRowMapper(), eq(tripId), eq(driverId)))
-                .thenAnswer(inv -> {
-                    RowMapper<?> mapper = inv.getArgument(1);
-                    ResultSet rs = mock(ResultSet.class);
-                    when(rs.getObject("booking_id", UUID.class)).thenReturn(tripId);
-                    when(rs.getString("booking_number")).thenReturn("PM-BLR-9012");
-                    when(rs.getString("booking_status")).thenReturn("COMPLETED");
-                    when(rs.getString("city")).thenReturn("Bengaluru");
-                    when(rs.getString("goods_description")).thenReturn("Parcel");
-                    when(rs.getBigDecimal("estimated_weight_kg")).thenReturn(new BigDecimal("3.00"));
-                    when(rs.getBigDecimal("estimated_distance_km")).thenReturn(new BigDecimal("6.00"));
-                    when(rs.getBigDecimal("final_fare_inr")).thenReturn(fareInr);
-                    when(rs.getBigDecimal("platform_commission_pct")).thenReturn(new BigDecimal("15.00"));
-                    when(rs.getString("payment_method")).thenReturn(paymentMethod);
-                    when(rs.getBigDecimal("payment_amount_inr")).thenReturn(fareInr);
-                    when(rs.getString("currency")).thenReturn("INR");
-                    when(rs.getTimestamp("completed_at")).thenReturn(Timestamp.from(Instant.now()));
-                    when(rs.getString("cancellation_reason")).thenReturn(null);
-                    when(rs.getString("pod_recipient_name")).thenReturn("Vikram");
-                    when(rs.getString("pod_handover_reference")).thenReturn("POD-901");
-                    when(rs.getString("pod_photo_path")).thenReturn(userId + "/pod-photo.jpg");
-                    when(rs.getString("pod_signature_path")).thenReturn(null);
-                    when(rs.getObject("pod_cash_confirmed")).thenReturn("CASH_ON_DELIVERY".equals(paymentMethod));
-                    when(rs.getBigDecimal("pod_cash_collected_inr")).thenReturn("CASH_ON_DELIVERY".equals(paymentMethod) ? fareInr : BigDecimal.ZERO);
-                    when(rs.getTimestamp("pod_delivered_at")).thenReturn(Timestamp.from(Instant.now()));
-                    return List.of(mapper.mapRow(rs, 0));
-                });
-    }
-
     private void stubStops() {
         when(jdbc.query(contains("FROM public.booking_stops WHERE booking_id"), anyRowMapper(), eq(tripId)))
                 .thenReturn(List.of(
                         new DriverOfferStopDto(UUID.randomUUID(), "PICKUP", 0, "Indiranagar", "Indiranagar", "Asha", "+919800001111", 12.97, 77.64, null, null),
                         new DriverOfferStopDto(UUID.randomUUID(), "DROP", 1, "Koramangala", "Koramangala", "Vikram", "+919800002222", 12.93, 77.62, null, null)
                 ));
-    }
-
-    private static String sha256(String input) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
     }
 
     @SuppressWarnings("unchecked")

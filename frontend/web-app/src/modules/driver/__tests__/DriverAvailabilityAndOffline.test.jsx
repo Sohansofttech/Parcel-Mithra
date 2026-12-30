@@ -2,13 +2,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DRIVER_AVAILABILITY } from '@/constants/appConstants';
+import { DRIVER_AVAILABILITY, KYC_STATUS } from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
+import * as driverProfileService from '@/services/driver/driverProfileService';
+import * as driverJobService from '@/services/driver/driverJobService';
 
 function renderDashboard() {
   return render(
@@ -36,8 +34,44 @@ describe('DriverAvailabilityAndOffline integration checks', () => {
     'geolocation'
   );
 
+  let profileState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    profileState = {
+      id: 'drv-1',
+      fullName: 'Karthik Gowda',
+      operatingCity: 'Bengaluru',
+      kycStatus: KYC_STATUS.APPROVED,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      serviceAreas: ['Indiranagar', 'Koramangala'],
+      serviceRadiusKm: 8,
+      ratingAvg: 4.86,
+      completedTripsCount: 14,
+      cashDueInr: 0,
+      cashDueLimitInr: 1500,
+    };
+
+    vi.spyOn(driverProfileService, 'getProfile').mockImplementation(async () => ({
+      data: { ...profileState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverProfileService, 'updateAvailability').mockImplementation(async (status) => {
+      profileState = { ...profileState, availabilityStatus: status };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverProfileService, 'updateServiceAreas').mockImplementation(async (payload) => {
+      profileState = {
+        ...profileState,
+        serviceAreas: [...payload.serviceAreas],
+        serviceRadiusKm: payload.serviceRadiusKm,
+      };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
+      data: null,
+      isSampleData: false,
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -82,15 +116,11 @@ describe('DriverAvailabilityAndOffline integration checks', () => {
     await user.click(
       await screen.findByRole('button', { name: /Go Offline/i })
     );
-    expect(
-      screen.queryByText(/SAMPLE DATA/i)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/SAMPLE DATA/i)).not.toBeInTheDocument();
     expect(
       await screen.findByRole('button', { name: /Go Online/i })
     ).toBeInTheDocument();
-    expect(getDriverSampleStore({ DEV: true }).profile.availabilityStatus).toBe(
-      DRIVER_AVAILABILITY.OFFLINE
-    );
+    expect(profileState.availabilityStatus).toBe(DRIVER_AVAILABILITY.OFFLINE);
 
     await user.click(screen.getByRole('button', { name: /Malleswaram/i }));
     await user.click(screen.getByRole('button', { name: /5 km/i }));
@@ -101,9 +131,7 @@ describe('DriverAvailabilityAndOffline integration checks', () => {
     expect(
       await screen.findByText(/Preferred service areas and pickup radius saved/i)
     ).toBeInTheDocument();
-    expect(
-      getDriverSampleStore({ DEV: true }).profile.serviceAreas
-    ).toContain('Malleswaram');
+    expect(profileState.serviceAreas).toContain('Malleswaram');
   });
 
   it('renders offline banner and location-denied banner when offline and geolocation denied', async () => {

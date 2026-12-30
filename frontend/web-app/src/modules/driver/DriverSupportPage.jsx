@@ -75,7 +75,7 @@ export function DriverSupportPage() {
       setSubject('');
       setDescription('');
       setSubmitSuccess(
-        `Support ticket ${response.data.id} submitted to operations.`
+        `Support ticket ${response.data.ticketNumber || response.data.id} submitted to operations.`
       );
     } catch (err) {
       setSubmitError(formatErrorMessage(err));
@@ -223,7 +223,7 @@ export function DriverSupportPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-semibold text-slate-500">
-                          {ticket.id}
+                          {ticket.ticketNumber || ticket.id}
                         </span>
                         <StatusBadge
                           tone={TICKET_STATUS_TONE[ticket.status] || 'neutral'}

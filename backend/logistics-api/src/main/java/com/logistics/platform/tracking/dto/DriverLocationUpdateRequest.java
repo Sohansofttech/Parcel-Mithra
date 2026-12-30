@@ -9,10 +9,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Telemetry request and acknowledgement DTOs for {@code POST /api/v1/tracking/driver-location}.
+ * Driver GPS telemetry payload for {@code POST /api/v1/drivers/trips/{bookingId}/location}
+ * and legacy {@code POST /api/v1/tracking/driver-location}.
  */
 public record DriverLocationUpdateRequest(
-        @NotNull(message = "Booking ID is required.")
         UUID bookingId,
 
         @NotNull(message = "Latitude is required.")
@@ -35,6 +35,16 @@ public record DriverLocationUpdateRequest(
         @DecimalMin(value = "0.0", message = "Accuracy must be non-negative.")
         BigDecimal accuracyM
 ) {
+    public DriverLocationUpdateRequest(
+            Double latitude,
+            Double longitude,
+            BigDecimal headingDeg,
+            BigDecimal speedKmph,
+            BigDecimal accuracyM
+    ) {
+        this(null, latitude, longitude, headingDeg, speedKmph, accuracyM);
+    }
+
     public record DriverLocationAckDto(
             UUID id,
             UUID bookingId,
