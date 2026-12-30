@@ -6,7 +6,8 @@ import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.security.CurrentUserService;
 import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest;
 import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest.DriverLocationAckDto;
-import com.logistics.platform.tracking.service.DriverTrackingService;
+import com.logistics.platform.tracking.dto.LocationAckResponse;
+import com.logistics.platform.tracking.service.TrackingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,14 +28,14 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "bearer-jwt")
 public class DriverTrackingController {
 
-    private final DriverTrackingService driverTrackingService;
+    private final TrackingService trackingService;
     private final CurrentUserService currentUserService;
 
     public DriverTrackingController(
-            DriverTrackingService driverTrackingService,
+            TrackingService trackingService,
             CurrentUserService currentUserService
     ) {
-        this.driverTrackingService = driverTrackingService;
+        this.trackingService = trackingService;
         this.currentUserService = currentUserService;
     }
 
@@ -46,9 +47,14 @@ public class DriverTrackingController {
         if (request.bookingId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Booking ID is required.");
         }
+        LocationAckResponse ack = trackingService.recordLocation(
+                request.bookingId(),
+                request,
+                currentUserService.requireUserId()
+        );
         return ResponseEntity.ok(ApiResponse.ok(
-                driverTrackingService.recordDriverLocation(currentUserService.requireUserId(), request),
-                "Driver location recorded",
+                new DriverLocationAckDto(ack.locationId(), ack.bookingId(), ack.recordedAt()),
+                ack.throttled() ? "Driver location throttled" : "Driver location recorded",
                 correlationId()
         ));
     }

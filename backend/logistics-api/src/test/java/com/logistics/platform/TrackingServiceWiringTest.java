@@ -1,8 +1,11 @@
 package com.logistics.platform;
 
 import com.logistics.platform.common.constants.ApiConstants;
+import com.logistics.platform.tracking.service.PodService;
+import com.logistics.platform.tracking.service.PostgresPodService;
 import com.logistics.platform.tracking.service.PostgresTrackingService;
 import com.logistics.platform.tracking.service.TrackingService;
+import com.logistics.platform.tracking.service.UnconfiguredPodService;
 import com.logistics.platform.tracking.service.UnconfiguredTrackingService;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -57,9 +60,13 @@ class TrackingServiceWiringTest {
         @Autowired
         private TrackingService trackingService;
 
+        @Autowired
+        private PodService podService;
+
         @Test
         void wiresPostgresTrackingService() {
             assertThat(trackingService).isInstanceOf(PostgresTrackingService.class);
+            assertThat(podService).isInstanceOf(PostgresPodService.class);
         }
     }
 
@@ -73,11 +80,15 @@ class TrackingServiceWiringTest {
         private TrackingService trackingService;
 
         @Autowired
+        private PodService podService;
+
+        @Autowired
         private MockMvc mockMvc;
 
         @Test
         void fallsBackToUnconfiguredTrackingServiceAndReturns503() throws Exception {
             assertThat(trackingService).isInstanceOf(UnconfiguredTrackingService.class);
+            assertThat(podService).isInstanceOf(UnconfiguredPodService.class);
 
             mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/drivers/trips/active")
                             .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))

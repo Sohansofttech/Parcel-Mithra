@@ -1,10 +1,9 @@
 package com.logistics.platform;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.dispatch.dto.DispatchResultResponse;
+import com.logistics.platform.dispatch.service.DispatchService;
 import com.logistics.platform.driver.dto.DeclineOfferRequest;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverOfferDto;
@@ -38,7 +37,7 @@ import static org.mockito.Mockito.when;
 class PostgresDriverOfferServiceTest {
 
     private JdbcTemplate jdbc;
-    private ObjectMapper objectMapper;
+    private DispatchService dispatchService;
     private PostgresDriverOfferService service;
 
     private final UUID userId = UUID.randomUUID();
@@ -50,10 +49,8 @@ class PostgresDriverOfferServiceTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        objectMapper = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        service = new PostgresDriverOfferService(jdbc, objectMapper);
+        dispatchService = mock(DispatchService.class);
+        service = new PostgresDriverOfferService(jdbc, dispatchService);
     }
 
     @Test
@@ -94,27 +91,9 @@ class PostgresDriverOfferServiceTest {
     }
 
     @Test
-    void acceptOfferRejectsOfflineOrOnTripDriverWith409() {
-        stubDriverLock("APPROVED", "OFFLINE", false);
-        ApiException offlineEx = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
-        assertEquals(HttpStatus.CONFLICT, offlineEx.getStatus());
-        assertEquals("DRIVER_NOT_ONLINE", offlineEx.getErrorCode());
-
-        stubDriverLock("APPROVED", "ON_TRIP", false);
-        ApiException onTripEx = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
-        assertEquals(HttpStatus.CONFLICT, onTripEx.getStatus());
-        assertEquals("DRIVER_NOT_ONLINE", onTripEx.getErrorCode());
-    }
-
-    @Test
-    void acceptOfferRejectsCashJobsBlockedDriverOnCodBooking() {
-        stubDriverLock("APPROVED", "ONLINE", true);
-        when(jdbc.queryForObject(contains("FROM public.bookings WHERE driver_id"), eq(Long.class), eq(driverId)))
-                .thenReturn(0L);
-        stubAssignmentLock("OFFERED", false);
-        stubBookingLock("SEARCHING_DRIVER", null);
-        when(jdbc.query(contains("FROM public.payments WHERE booking_id"), anyRowMapper(), eq(bookingId)))
-                .thenReturn(List.of("CASH_ON_DELIVERY"));
+    void acceptOfferPropagatesCanonicalDispatchExceptions() {
+        when(dispatchService.acceptOffer(jobId, userId))
+                .thenThrow(new ApiException(HttpStatus.CONFLICT, "CASH_JOBS_BLOCKED", "COD blocked"));
 
         ApiException ex = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
@@ -122,39 +101,19 @@ class PostgresDriverOfferServiceTest {
     }
 
     @Test
-    void acceptOfferRejectsExpiredOfferWith409() {
-        stubDriverLock("APPROVED", "ONLINE", false);
-        when(jdbc.queryForObject(contains("FROM public.bookings WHERE driver_id"), eq(Long.class), eq(driverId)))
-                .thenReturn(0L);
-        stubAssignmentLock("OFFERED", true);
-
-        ApiException ex = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
-        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
-        assertEquals("OFFER_EXPIRED", ex.getErrorCode());
-    }
-
-    @Test
-    void acceptOfferRejectsAlreadyAssignedBookingRaceWith409() {
-        stubDriverLock("APPROVED", "ONLINE", false);
-        when(jdbc.queryForObject(contains("FROM public.bookings WHERE driver_id"), eq(Long.class), eq(driverId)))
-                .thenReturn(0L);
-        stubAssignmentLock("OFFERED", false);
-        stubBookingLock("DRIVER_ASSIGNED", UUID.randomUUID());
-
-        ApiException ex = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
-        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
-        assertEquals("BOOKING_ALREADY_ASSIGNED", ex.getErrorCode());
-    }
-
-    @Test
-    void acceptOfferAtomicallyAssignsBookingHashesOtpSetsOnTripAndExpiresCompetingOffers() throws Exception {
-        stubDriverLock("APPROVED", "ONLINE", false);
-        when(jdbc.queryForObject(contains("FROM public.bookings WHERE driver_id"), eq(Long.class), eq(driverId)))
-                .thenReturn(0L);
-        stubAssignmentLock("OFFERED", false);
-        stubBookingLock("SEARCHING_DRIVER", null);
-        when(jdbc.query(contains("FROM public.payments WHERE booking_id"), anyRowMapper(), eq(bookingId)))
-                .thenReturn(List.of("RAZORPAY_UPI"));
+    void acceptOfferDelegatesToDispatchServiceAndReturnsActiveTripDto() throws Exception {
+        stubDriverLookup();
+        when(dispatchService.acceptOffer(jobId, userId)).thenReturn(new DispatchResultResponse(
+                bookingId,
+                "PM-BLR-9012",
+                "DRIVER_ASSIGNED",
+                jobId,
+                driverId,
+                vehicleId,
+                "ACCEPTED",
+                "OFFER_ACCEPTED",
+                Instant.now()
+        ));
 
         when(jdbc.query(contains("WHERE b.id = ? AND b.driver_id = ?"), anyRowMapper(), eq(bookingId), eq(driverId)))
                 .thenAnswer(inv -> {
@@ -170,20 +129,23 @@ class PostgresDriverOfferServiceTest {
         assertTrue(trip.allowedTransitions().contains("HEADING_TO_PICKUP"));
         assertTrue(trip.allowedTransitions().contains("DRIVER_ARRIVED_PICKUP"));
         assertEquals(new BigDecimal("127.50"), trip.driverPayoutInr());
-
-        verify(jdbc).update(contains("SET assignment_status = 'ACCEPTED'"), eq(vehicleId), eq(jobId));
-        verify(jdbc).update(contains("SET assignment_status = 'EXPIRED'"), eq(bookingId), eq(jobId));
-        verify(jdbc).update(contains("UPDATE public.bookings SET driver_id = ?"), eq(driverId), eq(vehicleId), anyString(), eq(bookingId));
-        verify(jdbc).update(contains("SET availability_status = 'ON_TRIP'::public.driver_availability"), eq(driverId));
-        verify(jdbc).update(contains("INSERT INTO public.booking_status_history"), eq(bookingId), eq("SEARCHING_DRIVER"), eq(userId), anyString());
-        verify(jdbc).update(contains("INSERT INTO public.dispatch_events"), eq(bookingId), eq(jobId), anyString(), eq(userId));
-        verify(jdbc).update(contains("INSERT INTO public.notifications"), any(UUID.class), eq(bookingId), contains("Pickup verification code"), contains("Share Pickup Code"), anyString());
+        verify(dispatchService).acceptOffer(jobId, userId);
     }
 
     @Test
-    void declineOfferMarksRejectedAndInsertsDispatchEvent() throws Exception {
+    void declineOfferDelegatesToDispatchServiceAndReturnsDeclinedOfferDto() throws Exception {
         stubDriverLookup();
-        stubAssignmentLock("OFFERED", false);
+        when(dispatchService.declineOffer(jobId, "Too far from Indiranagar", userId)).thenReturn(new DispatchResultResponse(
+                bookingId,
+                "PM-BLR-9012",
+                "SEARCHING_DRIVER",
+                jobId,
+                driverId,
+                vehicleId,
+                "REJECTED",
+                "OFFER_DECLINED",
+                Instant.now()
+        ));
         when(jdbc.query(contains("WHERE da.id = ? AND da.driver_id = ?"), anyRowMapper(), eq(jobId), eq(driverId)))
                 .thenAnswer(inv -> {
                     RowMapper<?> mapper = inv.getArgument(1);
@@ -195,8 +157,7 @@ class PostgresDriverOfferServiceTest {
 
         assertEquals("DECLINED", declined.offerStatus());
         assertNotEquals("AVAILABLE", declined.offerStatus());
-        verify(jdbc).update(contains("SET assignment_status = 'REJECTED'"), eq("Too far from Indiranagar"), eq(jobId));
-        verify(jdbc).update(contains("INSERT INTO public.dispatch_events"), eq(bookingId), eq(jobId), anyString(), eq(userId));
+        verify(dispatchService).declineOffer(jobId, "Too far from Indiranagar", userId);
     }
 
     private void stubDriverLookup() {

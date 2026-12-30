@@ -10,7 +10,10 @@ import com.logistics.platform.dispatch.dto.AdminAssignDriverRequest;
 import com.logistics.platform.dispatch.dto.DispatchResultResponse;
 import com.logistics.platform.dispatch.dto.DriverOfferResponse;
 import com.logistics.platform.dispatch.dto.DriverOfferResponse.OfferStopSummary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +21,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -37,6 +44,7 @@ import java.util.UUID;
  */
 public class PostgresDispatchService implements DispatchService {
 
+    private static final Logger log = LoggerFactory.getLogger(PostgresDispatchService.class);
     private static final int EXPIRY_BATCH_LIMIT = 50;
     private static final Set<String> DISPATCHABLE_BOOKING_STATUSES = Set.of(
             BookingStatus.REQUESTED.name(),
@@ -51,6 +59,7 @@ public class PostgresDispatchService implements DispatchService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public PostgresDispatchService(
             DataSource dataSource,
@@ -193,6 +202,10 @@ public class PostgresDispatchService implements DispatchService {
 
         validateDriverEligibleForAssignment(driver, booking.id());
         validateVehicleCompatibleAndAvailable(vehicle, driver.id(), booking);
+        validateCashJobsAllowed(driver.id(), booking.id());
+
+        String pickupOtp = String.format(Locale.ROOT, "%04d", 1000 + secureRandom.nextInt(9000));
+        String pickupOtpHash = sha256Hex(pickupOtp);
 
         Instant now = Instant.now();
         jdbc.update(
@@ -206,13 +219,20 @@ public class PostgresDispatchService implements DispatchService {
                 booking.id(),
                 assignmentId
         );
-        jdbc.update(
-                "UPDATE public.bookings SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status " +
-                "WHERE id = ?",
-                driver.id(),
-                vehicle.id(),
-                booking.id()
-        );
+        try {
+            jdbc.update(
+                    "UPDATE public.bookings " +
+                    "SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status, " +
+                    "pickup_otp_hash = ?, started_at = COALESCE(started_at, NOW()) " +
+                    "WHERE id = ?",
+                    driver.id(),
+                    vehicle.id(),
+                    pickupOtpHash,
+                    booking.id()
+            );
+        } catch (BadSqlGrammarException ex) {
+            throw rethrowIfMissingMigration14Column("pickup_otp_hash", ex);
+        }
         jdbc.update(
                 "UPDATE public.driver_profiles SET availability_status = 'ON_TRIP'::public.driver_availability WHERE id = ?",
                 driver.id()
@@ -236,6 +256,7 @@ public class PostgresDispatchService implements DispatchService {
                 Map.of("driverId", driver.id().toString(), "vehicleId", vehicle.id().toString()),
                 authenticatedUserId
         );
+        notifyCustomerPickupOtp(booking.id(), booking.bookingNumber(), pickupOtp);
 
         return new DispatchResultResponse(
                 booking.id(),
@@ -423,10 +444,14 @@ public class PostgresDispatchService implements DispatchService {
             );
         }
 
-        if (booking.driverId() == null || !booking.driverId().equals(targetDriver.id())) {
+        boolean driverChanged = booking.driverId() == null || !booking.driverId().equals(targetDriver.id());
+        boolean vehicleChanged = booking.vehicleId() == null || !booking.vehicleId().equals(targetVehicle.id());
+
+        if (driverChanged) {
             validateDriverEligibleForAssignment(targetDriver, booking.id());
+            validateCashJobsAllowed(targetDriver.id(), booking.id());
         }
-        if (booking.vehicleId() == null || !booking.vehicleId().equals(targetVehicle.id())) {
+        if (vehicleChanged) {
             validateVehicleCompatibleAndAvailable(targetVehicle, targetDriver.id(), booking);
         }
 
@@ -438,7 +463,11 @@ public class PostgresDispatchService implements DispatchService {
                     cleanReason,
                     booking.id()
             );
-            releasePreviousDriverAndVehicle(booking.driverId(), booking.vehicleId(), booking.id());
+            releasePreviousDriverAndVehicle(
+                    driverChanged ? booking.driverId() : null,
+                    vehicleChanged ? booking.vehicleId() : null,
+                    booking.id()
+            );
         }
 
         jdbc.update(
@@ -461,13 +490,33 @@ public class PostgresDispatchService implements DispatchService {
                 cleanReason
         );
 
-        jdbc.update(
-                "UPDATE public.bookings SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status " +
-                "WHERE id = ?",
-                targetDriver.id(),
-                targetVehicle.id(),
-                booking.id()
-        );
+        String pickupOtp = null;
+        if (driverChanged) {
+            pickupOtp = String.format(Locale.ROOT, "%04d", 1000 + secureRandom.nextInt(9000));
+            String pickupOtpHash = sha256Hex(pickupOtp);
+            try {
+                jdbc.update(
+                        "UPDATE public.bookings " +
+                        "SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status, " +
+                        "pickup_otp_hash = ?, started_at = COALESCE(started_at, NOW()) " +
+                        "WHERE id = ?",
+                        targetDriver.id(),
+                        targetVehicle.id(),
+                        pickupOtpHash,
+                        booking.id()
+                );
+            } catch (BadSqlGrammarException ex) {
+                throw rethrowIfMissingMigration14Column("pickup_otp_hash", ex);
+            }
+        } else {
+            jdbc.update(
+                    "UPDATE public.bookings SET driver_id = ?, vehicle_id = ?, status = 'DRIVER_ASSIGNED'::public.booking_status " +
+                    "WHERE id = ?",
+                    targetDriver.id(),
+                    targetVehicle.id(),
+                    booking.id()
+            );
+        }
         jdbc.update(
                 "UPDATE public.driver_profiles SET availability_status = 'ON_TRIP'::public.driver_availability WHERE id = ?",
                 targetDriver.id()
@@ -493,6 +542,9 @@ public class PostgresDispatchService implements DispatchService {
                 Map.of("driverId", targetDriver.id().toString(), "vehicleId", targetVehicle.id().toString()),
                 adminUserId
         );
+        if (pickupOtp != null) {
+            notifyCustomerPickupOtp(booking.id(), booking.bookingNumber(), pickupOtp);
+        }
 
         return new DispatchResultResponse(
                 booking.id(),
@@ -533,47 +585,55 @@ public class PostgresDispatchService implements DispatchService {
     }
 
     private DispatchResultResponse offerNextCandidateLocked(BookingRow booking, String city, UUID actorUserId) {
-        List<CandidatePair> candidates = jdbc.query(
-                "SELECT dp.id AS driver_id, v.id AS vehicle_id " +
-                "FROM public.driver_profiles dp " +
-                "JOIN public.vehicles v ON v.driver_id = dp.id " +
-                "WHERE dp.kyc_status = 'APPROVED'::public.kyc_status " +
-                "  AND dp.availability_status = 'ONLINE'::public.driver_availability " +
-                "  AND dp.is_active = TRUE " +
-                "  AND LOWER(dp.operating_city) = LOWER(?) " +
-                "  AND v.category_id = ? " +
-                "  AND v.compliance_status = 'APPROVED'::public.kyc_status " +
-                "  AND v.is_available = TRUE " +
-                "  AND v.is_active = TRUE " +
-                "  AND (?::NUMERIC IS NULL OR v.payload_capacity_kg >= ?::NUMERIC) " +
-                "  AND NOT EXISTS (" +
-                "      SELECT 1 FROM public.driver_assignments da " +
-                "      WHERE da.booking_id = ? AND da.driver_id = dp.id " +
-                "        AND da.assignment_status IN ('OFFERED', 'REJECTED', 'EXPIRED')" +
-                "  ) " +
-                "  AND NOT EXISTS (" +
-                "      SELECT 1 FROM public.bookings b_active " +
-                "      WHERE b_active.driver_id = dp.id " +
-                "        AND b_active.status IN (" +
-                "            'DRIVER_ASSIGNED'::public.booking_status, " +
-                "            'DRIVER_ARRIVED_PICKUP'::public.booking_status, " +
-                "            'LOADING'::public.booking_status, " +
-                "            'IN_TRANSIT'::public.booking_status, " +
-                "            'ARRIVED_DROP'::public.booking_status" +
-                "        )" +
-                "  ) " +
-                "ORDER BY dp.rating_avg DESC, dp.completed_trips_count DESC, v.created_at ASC " +
-                "LIMIT 1",
-                (rs, i) -> new CandidatePair(
-                        rs.getObject("driver_id", UUID.class),
-                        rs.getObject("vehicle_id", UUID.class)
-                ),
-                city,
-                booking.vehicleCategoryId(),
-                booking.estimatedWeightKg(),
-                booking.estimatedWeightKg(),
-                booking.id()
-        );
+        boolean codBooking = isCodBooking(booking.id());
+        String cashBlockedClause = codBooking ? "  AND dp.cash_jobs_blocked = FALSE " : "";
+        List<CandidatePair> candidates;
+        try {
+            candidates = jdbc.query(
+                    "SELECT dp.id AS driver_id, v.id AS vehicle_id " +
+                    "FROM public.driver_profiles dp " +
+                    "JOIN public.vehicles v ON v.driver_id = dp.id " +
+                    "WHERE dp.kyc_status = 'APPROVED'::public.kyc_status " +
+                    "  AND dp.availability_status = 'ONLINE'::public.driver_availability " +
+                    "  AND dp.is_active = TRUE " +
+                    cashBlockedClause +
+                    "  AND LOWER(dp.operating_city) = LOWER(?) " +
+                    "  AND v.category_id = ? " +
+                    "  AND v.compliance_status = 'APPROVED'::public.kyc_status " +
+                    "  AND v.is_available = TRUE " +
+                    "  AND v.is_active = TRUE " +
+                    "  AND (?::NUMERIC IS NULL OR v.payload_capacity_kg >= ?::NUMERIC) " +
+                    "  AND NOT EXISTS (" +
+                    "      SELECT 1 FROM public.driver_assignments da " +
+                    "      WHERE da.booking_id = ? AND da.driver_id = dp.id " +
+                    "        AND da.assignment_status IN ('OFFERED', 'REJECTED', 'EXPIRED')" +
+                    "  ) " +
+                    "  AND NOT EXISTS (" +
+                    "      SELECT 1 FROM public.bookings b_active " +
+                    "      WHERE b_active.driver_id = dp.id " +
+                    "        AND b_active.status IN (" +
+                    "            'DRIVER_ASSIGNED'::public.booking_status, " +
+                    "            'DRIVER_ARRIVED_PICKUP'::public.booking_status, " +
+                    "            'LOADING'::public.booking_status, " +
+                    "            'IN_TRANSIT'::public.booking_status, " +
+                    "            'ARRIVED_DROP'::public.booking_status" +
+                    "        )" +
+                    "  ) " +
+                    "ORDER BY dp.rating_avg DESC, dp.completed_trips_count DESC, v.created_at ASC " +
+                    "LIMIT 1",
+                    (rs, i) -> new CandidatePair(
+                            rs.getObject("driver_id", UUID.class),
+                            rs.getObject("vehicle_id", UUID.class)
+                    ),
+                    city,
+                    booking.vehicleCategoryId(),
+                    booking.estimatedWeightKg(),
+                    booking.estimatedWeightKg(),
+                    booking.id()
+            );
+        } catch (BadSqlGrammarException ex) {
+            throw rethrowIfMissingMigration14Column("cash_jobs_blocked", ex);
+        }
 
         Instant now = Instant.now();
         if (candidates.isEmpty()) {
@@ -1021,6 +1081,107 @@ public class PostgresDispatchService implements DispatchService {
                 header.offeredAt(),
                 header.expiresAt()
         );
+    }
+
+    private void validateCashJobsAllowed(UUID driverId, UUID bookingId) {
+        List<Boolean> blockedRows;
+        try {
+            blockedRows = jdbc.query(
+                    "SELECT cash_jobs_blocked FROM public.driver_profiles WHERE id = ?",
+                    (rs, i) -> rs.getBoolean("cash_jobs_blocked"),
+                    driverId
+            );
+        } catch (BadSqlGrammarException ex) {
+            throw rethrowIfMissingMigration14Column("cash_jobs_blocked", ex);
+        }
+        boolean cashJobsBlocked = !blockedRows.isEmpty() && Boolean.TRUE.equals(blockedRows.getFirst());
+        if (!cashJobsBlocked) {
+            return;
+        }
+        if (isCodBooking(bookingId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "CASH_JOBS_BLOCKED",
+                    "Cash-on-delivery orders are blocked until unpaid cash commission is settled."
+            );
+        }
+    }
+
+    private boolean isCodBooking(UUID bookingId) {
+        List<String> methods = jdbc.query(
+                "SELECT payment_method::TEXT AS payment_method " +
+                "FROM public.payments WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1",
+                (rs, i) -> rs.getString("payment_method"),
+                bookingId
+        );
+        return !methods.isEmpty() && "CASH_ON_DELIVERY".equals(methods.getFirst());
+    }
+
+    private void notifyCustomerPickupOtp(UUID bookingId, String bookingNumber, String pickupOtp) {
+        List<UUID> customerUserIds = jdbc.query(
+                "SELECT cp.user_id FROM public.bookings b " +
+                "JOIN public.customer_profiles cp ON cp.id = b.customer_id " +
+                "WHERE b.id = ?",
+                (rs, i) -> rs.getObject("user_id", UUID.class),
+                bookingId
+        );
+        if (customerUserIds.isEmpty() || customerUserIds.getFirst() == null) {
+            return;
+        }
+        UUID customerUserId = customerUserIds.getFirst();
+        String bookingRef = bookingNumber != null ? bookingNumber : bookingId.toString();
+        String payloadJson;
+        try {
+            payloadJson = objectMapper.writeValueAsString(Map.of(
+                    "bookingNumber", bookingRef,
+                    "pickupOtp", pickupOtp
+            ));
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize pickup OTP notification metadata.", ex);
+        }
+        jdbc.update(
+                "INSERT INTO public.notifications (" +
+                "recipient_id, booking_id, channel, category, title, body, metadata" +
+                ") VALUES (?, ?, 'IN_APP', 'PICKUP_OTP', ?, ?, ?::jsonb)",
+                customerUserId,
+                bookingId,
+                "Pickup verification code for " + bookingRef,
+                "Share Pickup Code " + pickupOtp + " with your delivery partner when they arrive at pickup.",
+                payloadJson
+        );
+    }
+
+    private static ApiException rethrowIfMissingMigration14Column(String columnName, BadSqlGrammarException cause) {
+        SQLException sqlException = cause.getSQLException();
+        String sqlState = sqlException != null ? sqlException.getSQLState() : null;
+        String detail = sqlException != null && sqlException.getMessage() != null
+                ? sqlException.getMessage()
+                : cause.getMessage();
+        if ("42703".equals(sqlState)
+                && detail != null
+                && detail.toLowerCase(Locale.ROOT).contains(columnName.toLowerCase(Locale.ROOT))) {
+            log.warn("Missing Migration 14 column '{}' detected during dispatch operation.", columnName, cause);
+            return new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "SCHEMA_MIGRATION_REQUIRED",
+                    "Required database schema column is missing (" + columnName + "). Apply canonical Migration 14 before enabling dispatch acceptance."
+            );
+        }
+        throw cause;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(String.format(Locale.ROOT, "%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable.", ex);
+        }
     }
 
     private static String trimToNull(String value) {

@@ -9,18 +9,26 @@ import com.logistics.platform.tracking.dto.DriverActiveTripResponse;
 import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest;
 import com.logistics.platform.tracking.dto.LocationAckResponse;
 import com.logistics.platform.tracking.dto.TripTransitionRequest;
+import com.logistics.platform.tracking.exception.PickupOtpRejectedException;
 import com.logistics.platform.tracking.service.PostgresTrackingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -171,36 +179,165 @@ class PostgresTrackingServiceTest {
     }
 
     @Test
-    void transitionToCompletedUpdatesStopsHistoryEventsAndReleasesIdleResources() {
+    void transitionToCompletedRejectsDirectCompletionWithPodRequired() {
         stubDriverLookup(driverUserId, driverId);
         stubLockBooking(bookingId, "ARRIVED_DROP", driverId, vehicleId);
-        stubLockDriverAndVehicle();
-        when(jdbc.query(contains("FROM public.driver_assignments"), anyRowMapper(), eq(bookingId), eq(driverId)))
-                .thenReturn(List.of(UUID.randomUUID()));
-        when(jdbc.query(contains("FROM public.bookings WHERE driver_id = ?"), anyRowMapper(), eq(driverId), eq(bookingId)))
-                .thenReturn(List.of());
-        when(jdbc.query(contains("FROM public.bookings WHERE vehicle_id = ?"), anyRowMapper(), eq(vehicleId), eq(bookingId)))
-                .thenReturn(List.of());
-        stubBookingReload(bookingId, "COMPLETED");
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest(BookingStatus.COMPLETED, null, 12.9352, 77.6245),
+                driverUserId
+        ));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("POD_REQUIRED", ex.getErrorCode());
+        verify(jdbc, never()).update(contains("SET status = 'COMPLETED'::public.booking_status"), (Object[]) any());
+        verify(jdbc, never()).update(contains("INSERT INTO public.booking_status_history"), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void transitionToHeadingToPickupRecordsVirtualMilestoneWithoutMutatingBookingStatus() {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ASSIGNED", driverId, vehicleId);
+        when(jdbc.queryForObject(contains("event_type = ?"), eq(Long.class), eq(bookingId), eq("HEADING_TO_PICKUP")))
+                .thenReturn(0L);
         when(jdbc.query(contains("FROM public.booking_stops"), anyRowMapper(), eq(bookingId)))
                 .thenReturn(List.of());
 
         DriverActiveTripResponse res = service.transitionTrip(
                 bookingId,
-                new TripTransitionRequest(BookingStatus.COMPLETED, null, 12.9352, 77.6245),
+                new TripTransitionRequest("HEADING_TO_PICKUP", null, null, 12.97, 77.59),
                 driverUserId
         );
 
-        assertEquals("COMPLETED", res.status());
-        assertTrue(res.allowedTransitions().isEmpty());
-        verify(jdbc).update(contains("SET status = 'COMPLETED'::public.booking_status"), eq(bookingId));
-        verify(jdbc).update(contains("SET completed_at = COALESCE(completed_at, NOW())"), eq(bookingId));
-        verify(jdbc).update(contains("INSERT INTO public.booking_status_history"), eq(bookingId), eq("ARRIVED_DROP"), eq("COMPLETED"), eq(driverUserId), anyString());
-        verify(jdbc).update(contains("INSERT INTO public.trip_tracking_events"), eq(bookingId), eq(driverId), eq("COMPLETED"), anyString(), eq(12.9352), eq(77.6245));
-        verify(jdbc).update(contains("SET assignment_status = 'COMPLETED'"), eq(bookingId), eq(driverId));
-        verify(jdbc).update(contains("completed_trips_count = completed_trips_count + 1"), eq(driverId));
-        verify(jdbc).update(contains("SET availability_status = 'ONLINE'"), eq(driverId));
-        verify(jdbc).update(contains("SET is_available = TRUE"), eq(vehicleId));
+        assertEquals("HEADING_TO_PICKUP", res.status());
+        assertEquals(List.of("DRIVER_ARRIVED_PICKUP", "CANCELLED_BY_DRIVER"), res.allowedTransitions());
+        verify(jdbc).update(contains("INSERT INTO public.trip_tracking_events"), eq(bookingId), eq(driverId), eq("HEADING_TO_PICKUP"), anyString(), eq(12.97), eq(77.59));
+        verify(jdbc, never()).update(contains("UPDATE public.bookings SET status"), any(), any());
+    }
+
+    @Test
+    void transitionToLoadingAcceptsValidOtpAndSetsVerificationTimestamp() throws Exception {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ARRIVED_PICKUP", driverId, vehicleId);
+        when(jdbc.query(contains("SELECT pickup_otp_hash FROM public.bookings"), anyRowMapper(), eq(bookingId)))
+                .thenReturn(List.of(sha256Hex("4821")));
+        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(bookingId), eq("PICKUP_OTP_FAILED")))
+                .thenReturn(0L);
+        stubLockDriverAndVehicle();
+        stubBookingReload(bookingId, "LOADING");
+        when(jdbc.query(contains("FROM public.booking_stops"), anyRowMapper(), eq(bookingId)))
+                .thenReturn(List.of());
+
+        DriverActiveTripResponse res = service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "4821", null, 12.97, 77.64),
+                driverUserId
+        );
+
+        assertEquals("LOADING", res.status());
+        verify(jdbc).update(contains("pickup_otp_verified_at = NOW()"), eq(bookingId));
+        verify(jdbc).update(contains("INSERT INTO public.booking_status_history"), eq(bookingId), eq("DRIVER_ARRIVED_PICKUP"), eq("LOADING"), eq(driverUserId), anyString());
+    }
+
+    @Test
+    void transitionToLoadingRejectsMalformedOtpWithoutRecordingFailureEvent() throws Exception {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ARRIVED_PICKUP", driverId, vehicleId);
+        when(jdbc.query(contains("SELECT pickup_otp_hash FROM public.bookings"), anyRowMapper(), eq(bookingId)))
+                .thenReturn(List.of(sha256Hex("4821")));
+        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(bookingId), eq("PICKUP_OTP_FAILED")))
+                .thenReturn(0L);
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "12", null, null, null),
+                driverUserId
+        ));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("INVALID_PICKUP_OTP", ex.getErrorCode());
+        assertFalse(ex instanceof PickupOtpRejectedException);
+        verify(jdbc, never()).update(contains("INSERT INTO public.trip_tracking_events"), any(), any(), any(), any(), any(), any());
+        verify(jdbc, never()).update(contains("UPDATE public.bookings"), (Object[]) any());
+    }
+
+    @Test
+    void transitionToLoadingRecordsFailureEventOnWrongOtpWithoutMutatingBusinessState() throws Exception {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ARRIVED_PICKUP", driverId, vehicleId);
+        when(jdbc.query(contains("SELECT pickup_otp_hash FROM public.bookings"), anyRowMapper(), eq(bookingId)))
+                .thenReturn(List.of(sha256Hex("4821")));
+        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(bookingId), eq("PICKUP_OTP_FAILED")))
+                .thenReturn(0L);
+
+        PickupOtpRejectedException ex = assertThrows(PickupOtpRejectedException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "9999", null, 12.97, 77.64),
+                driverUserId
+        ));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertEquals("INVALID_PICKUP_OTP", ex.getErrorCode());
+        verify(jdbc).update(contains("INSERT INTO public.trip_tracking_events"), eq(bookingId), eq(driverId), eq("PICKUP_OTP_FAILED"), anyString(), eq(12.97), eq(77.64));
+        verify(jdbc, never()).update(contains("UPDATE public.bookings"), (Object[]) any());
+        verify(jdbc, never()).update(contains("INSERT INTO public.booking_status_history"), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void transitionToLoadingLocksOutOnFifthFailureAndSixthDoesNotInsertEvent() throws Exception {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ARRIVED_PICKUP", driverId, vehicleId);
+        when(jdbc.query(contains("SELECT pickup_otp_hash FROM public.bookings"), anyRowMapper(), eq(bookingId)))
+                .thenReturn(List.of(sha256Hex("4821")));
+        when(jdbc.queryForObject(contains("FROM public.trip_tracking_events"), eq(Long.class), eq(bookingId), eq("PICKUP_OTP_FAILED")))
+                .thenReturn(4L, 5L);
+
+        PickupOtpRejectedException fifth = assertThrows(PickupOtpRejectedException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "0000", null, null, null),
+                driverUserId
+        ));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, fifth.getStatus());
+        assertEquals("PICKUP_OTP_ATTEMPTS_EXCEEDED", fifth.getErrorCode());
+        verify(jdbc).update(contains("INSERT INTO public.trip_tracking_events"), eq(bookingId), eq(driverId), eq("PICKUP_OTP_FAILED"), anyString(), any(), any());
+
+        PickupOtpRejectedException sixth = assertThrows(PickupOtpRejectedException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "4821", null, null, null),
+                driverUserId
+        ));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, sixth.getStatus());
+        assertEquals("PICKUP_OTP_ATTEMPTS_EXCEEDED", sixth.getErrorCode());
+        verify(jdbc).update(contains("INSERT INTO public.trip_tracking_events"), eq(bookingId), eq(driverId), eq("PICKUP_OTP_FAILED"), anyString(), any(), any());
+    }
+
+    @Test
+    void transitionToLoadingFailsSafelyWhenMigration14OtpColumnMissing() {
+        stubDriverLookup(driverUserId, driverId);
+        stubLockBooking(bookingId, "DRIVER_ARRIVED_PICKUP", driverId, vehicleId);
+        when(jdbc.query(contains("SELECT pickup_otp_hash FROM public.bookings"), anyRowMapper(), eq(bookingId)))
+                .thenThrow(new BadSqlGrammarException("pickup_otp_hash", "SELECT",
+                        new SQLException("column pickup_otp_hash does not exist", "42703")));
+
+        ApiException ex = assertThrows(ApiException.class, () -> service.transitionTrip(
+                bookingId,
+                new TripTransitionRequest("LOADING", "4821", null, null, null),
+                driverUserId
+        ));
+
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, ex.getStatus());
+        assertEquals("SCHEMA_MIGRATION_REQUIRED", ex.getErrorCode());
+    }
+
+    @Test
+    void transitionTripNoRollbackAppliesOnlyToPickupOtpRejectedException() throws Exception {
+        Method method = PostgresTrackingService.class.getMethod(
+                "transitionTrip", UUID.class, TripTransitionRequest.class, UUID.class);
+        Transactional tx = method.getAnnotation(Transactional.class);
+        assertNotNull(tx);
+        assertEquals(1, tx.noRollbackFor().length);
+        assertEquals(PickupOtpRejectedException.class, tx.noRollbackFor()[0]);
     }
 
     @Test
@@ -247,15 +384,26 @@ class PostgresTrackingServiceTest {
     }
 
     @Test
+    void recordLocationThrows404WhenDriverProfileMissing() {
+        when(jdbc.query(contains("SELECT id FROM public.driver_profiles WHERE user_id = ?"), anyRowMapper(), eq(driverUserId)))
+                .thenReturn(List.of());
+        DriverLocationUpdateRequest req = new DriverLocationUpdateRequest(12.95, 77.60, null, null, null);
+
+        assertThrows(ResourceNotFoundException.class, () -> service.recordLocation(bookingId, req, driverUserId));
+    }
+
+    @Test
     void recordLocationThrottlesWritesWithinFiveSeconds() {
         stubDriverLookup(driverUserId, driverId);
         stubLockBooking(bookingId, "IN_TRANSIT", driverId, vehicleId);
+        UUID existingLocationId = UUID.randomUUID();
         Instant lastTs = Instant.parse("2026-12-29T09:30:00Z");
 
         when(jdbc.query(contains("recorded_at > NOW() - INTERVAL '5 seconds'"), anyRowMapper(), eq(bookingId)))
                 .thenAnswer(inv -> {
                     RowMapper<?> mapper = inv.getArgument(1);
                     ResultSet rs = mock(ResultSet.class);
+                    when(rs.getObject("id", UUID.class)).thenReturn(existingLocationId);
                     when(rs.getBoolean("throttled")).thenReturn(true);
                     when(rs.getTimestamp("recorded_at")).thenReturn(Timestamp.from(lastTs));
                     return List.of(mapper.mapRow(rs, 0));
@@ -269,7 +417,9 @@ class PostgresTrackingServiceTest {
 
         assertFalse(ack.persisted());
         assertTrue(ack.throttled());
+        assertEquals(existingLocationId, ack.locationId());
         assertEquals(lastTs, ack.recordedAt());
+        verify(jdbc).query(contains("FOR UPDATE OF b"), anyRowMapper(), eq(bookingId));
         verify(jdbc, never()).queryForObject(contains("INSERT INTO public.trip_locations"), anyRowMapper(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -277,6 +427,7 @@ class PostgresTrackingServiceTest {
     void recordLocationPersistsWhenOutsideThrottleWindow() {
         stubDriverLookup(driverUserId, driverId);
         stubLockBooking(bookingId, "IN_TRANSIT", driverId, vehicleId);
+        UUID insertedLocationId = UUID.randomUUID();
         Instant insertedTs = Instant.parse("2026-12-29T09:30:10Z");
 
         when(jdbc.query(contains("recorded_at > NOW() - INTERVAL '5 seconds'"), anyRowMapper(), eq(bookingId)))
@@ -286,6 +437,7 @@ class PostgresTrackingServiceTest {
                 .thenAnswer(inv -> {
                     RowMapper<?> mapper = inv.getArgument(1);
                     ResultSet rs = mock(ResultSet.class);
+                    when(rs.getObject("id", UUID.class)).thenReturn(insertedLocationId);
                     when(rs.getTimestamp("recorded_at")).thenReturn(Timestamp.from(insertedTs));
                     return mapper.mapRow(rs, 0);
                 });
@@ -298,7 +450,9 @@ class PostgresTrackingServiceTest {
 
         assertTrue(ack.persisted());
         assertFalse(ack.throttled());
+        assertEquals(insertedLocationId, ack.locationId());
         assertEquals(insertedTs, ack.recordedAt());
+        verify(jdbc).query(contains("FOR UPDATE OF b"), anyRowMapper(), eq(bookingId));
     }
 
     @Test
@@ -383,6 +537,16 @@ class PostgresTrackingServiceTest {
         when(rs.getBigDecimal("quoted_amount_inr")).thenReturn(new BigDecimal("65.00"));
         when(rs.getString("currency")).thenReturn("INR");
         return mapper.mapRow(rs, 0);
+    }
+
+    private static String sha256Hex(String value) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte b : hash) {
+            hex.append(String.format(Locale.ROOT, "%02x", b));
+        }
+        return hex.toString();
     }
 
     @SuppressWarnings("unchecked")

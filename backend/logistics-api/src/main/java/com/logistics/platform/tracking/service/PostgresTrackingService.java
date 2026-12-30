@@ -13,20 +13,25 @@ import com.logistics.platform.tracking.dto.DriverActiveTripResponse.TripStopView
 import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest;
 import com.logistics.platform.tracking.dto.LocationAckResponse;
 import com.logistics.platform.tracking.dto.TripTransitionRequest;
+import com.logistics.platform.tracking.exception.PickupOtpRejectedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +41,10 @@ import java.util.UUID;
  * {@code bookings -> driver_profiles -> vehicles -> driver_assignments}.
  */
 public class PostgresTrackingService implements TrackingService {
+
+    public static final String HEADING_TO_PICKUP_STATUS = "HEADING_TO_PICKUP";
+    public static final String PICKUP_OTP_FAILED_EVENT = "PICKUP_OTP_FAILED";
+    public static final int MAX_PICKUP_OTP_ATTEMPTS = 5;
 
     private static final Logger log = LoggerFactory.getLogger(PostgresTrackingService.class);
     private static final int EVENT_DESCRIPTION_MAX_LENGTH = 300;
@@ -47,7 +56,7 @@ public class PostgresTrackingService implements TrackingService {
             BookingStatus.ARRIVED_DROP
     );
 
-    private static final Map<BookingStatus, List<BookingStatus>> ALLOWED_TRANSITIONS = buildTransitionMap();
+    private static final Map<String, List<String>> ALLOWED_TRANSITIONS = buildTransitionMap();
 
     private final JdbcTemplate jdbc;
 
@@ -87,11 +96,11 @@ public class PostgresTrackingService implements TrackingService {
             log.warn("Driver {} has multiple active bookings; returning most recently updated booking {}.",
                     driverId, rows.getFirst().id());
         }
-        return toActiveTripResponse(rows.getFirst());
+        return toActiveTripResponse(rows.getFirst(), resolveEffectiveStatus(rows.getFirst().id(), rows.getFirst().status()));
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = PickupOtpRejectedException.class)
     public DriverActiveTripResponse transitionTrip(
             UUID bookingId,
             TripTransitionRequest request,
@@ -105,24 +114,58 @@ public class PostgresTrackingService implements TrackingService {
             throw new ForbiddenException("You are not the assigned driver for this booking.");
         }
 
-        BookingStatus currentStatus = BookingStatus.valueOf(booking.status());
-        BookingStatus nextStatus = request.nextStatus();
-        List<BookingStatus> allowed = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, List.of());
-        if (!allowed.contains(nextStatus)) {
+        String currentEffectiveStatus = resolveEffectiveStatus(booking.id(), booking.status());
+        String targetStatusName = normalizeTargetStatus(request.nextStatus());
+        List<String> allowed = ALLOWED_TRANSITIONS.getOrDefault(currentEffectiveStatus, List.of());
+        if (!allowed.contains(targetStatusName)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "INVALID_TRIP_TRANSITION",
-                    "Transition from " + currentStatus + " to " + nextStatus + " is not permitted."
+                    "Transition from " + currentEffectiveStatus + " to " + targetStatusName + " is not permitted."
             );
         }
+
+        if (BookingStatus.COMPLETED.name().equals(targetStatusName)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "POD_REQUIRED",
+                    "Submit Proof of Delivery via /pod to complete the delivery."
+            );
+        }
+
+        if (BookingStatus.LOADING.name().equals(targetStatusName)) {
+            verifyPickupOtpOrThrow(bookingId, currentDriverId, request);
+        }
+
+        String cleanReason = trimToNull(request.reason());
+        if (HEADING_TO_PICKUP_STATUS.equals(targetStatusName)) {
+            String eventDesc = truncate(
+                    cleanReason != null ? cleanReason : "Driver heading to pickup",
+                    EVENT_DESCRIPTION_MAX_LENGTH
+            );
+            jdbc.update(
+                    "INSERT INTO public.trip_tracking_events (" +
+                    "booking_id, driver_id, event_type, description, latitude, longitude" +
+                    ") VALUES (?, ?, ?, ?, ?, ?)",
+                    bookingId,
+                    currentDriverId,
+                    HEADING_TO_PICKUP_STATUS,
+                    eventDesc,
+                    request.latitude(),
+                    request.longitude()
+            );
+            return toActiveTripResponse(booking, HEADING_TO_PICKUP_STATUS);
+        }
+
+        BookingStatus currentStatus = BookingStatus.valueOf(booking.status());
+        BookingStatus nextStatus = BookingStatus.valueOf(targetStatusName);
 
         lockDriver(currentDriverId);
         if (booking.vehicleId() != null) {
             lockVehicle(booking.vehicleId());
         }
 
-        boolean isTerminal = nextStatus == BookingStatus.COMPLETED || nextStatus == BookingStatus.CANCELLED_BY_DRIVER;
-        if (isTerminal) {
+        if (nextStatus == BookingStatus.CANCELLED_BY_DRIVER) {
             jdbc.query(
                     "SELECT id FROM public.driver_assignments " +
                     "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED' FOR UPDATE",
@@ -132,7 +175,6 @@ public class PostgresTrackingService implements TrackingService {
             );
         }
 
-        String cleanReason = trimToNull(request.reason());
         applyBookingAndStopUpdates(bookingId, nextStatus, cleanReason);
 
         String fullReason = cleanReason != null ? cleanReason : defaultDescriptionFor(nextStatus);
@@ -160,19 +202,7 @@ public class PostgresTrackingService implements TrackingService {
                 request.longitude()
         );
 
-        if (nextStatus == BookingStatus.COMPLETED) {
-            jdbc.update(
-                    "UPDATE public.driver_assignments SET assignment_status = 'COMPLETED' " +
-                    "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED'",
-                    bookingId,
-                    currentDriverId
-            );
-            jdbc.update(
-                    "UPDATE public.driver_profiles SET completed_trips_count = completed_trips_count + 1 WHERE id = ?",
-                    currentDriverId
-            );
-            releaseDriverAndVehicleIfIdle(currentDriverId, booking.vehicleId(), bookingId);
-        } else if (nextStatus == BookingStatus.CANCELLED_BY_DRIVER) {
+        if (nextStatus == BookingStatus.CANCELLED_BY_DRIVER) {
             jdbc.update(
                     "UPDATE public.driver_assignments SET assignment_status = 'UNASSIGNED', notes = COALESCE(?, notes) " +
                     "WHERE booking_id = ? AND driver_id = ? AND assignment_status = 'ACCEPTED'",
@@ -194,7 +224,7 @@ public class PostgresTrackingService implements TrackingService {
                 this::mapBookingTripRow,
                 bookingId
         );
-        return toActiveTripResponse(updated);
+        return toActiveTripResponse(updated, updated.status());
     }
 
     @Override
@@ -222,9 +252,10 @@ public class PostgresTrackingService implements TrackingService {
         }
 
         List<ThrottleCheck> recent = jdbc.query(
-                "SELECT (recorded_at > NOW() - INTERVAL '5 seconds') AS throttled, recorded_at " +
+                "SELECT id, (recorded_at > NOW() - INTERVAL '5 seconds') AS throttled, recorded_at " +
                 "FROM public.trip_locations WHERE booking_id = ? ORDER BY recorded_at DESC LIMIT 1",
                 (rs, i) -> new ThrottleCheck(
+                        rs.getObject("id", UUID.class),
                         rs.getBoolean("throttled"),
                         toInstant(rs.getTimestamp("recorded_at"))
                 ),
@@ -232,14 +263,26 @@ public class PostgresTrackingService implements TrackingService {
         );
 
         if (!recent.isEmpty() && recent.getFirst().throttled()) {
-            return new LocationAckResponse(bookingId, false, true, recent.getFirst().recordedAt());
+            return new LocationAckResponse(
+                    recent.getFirst().locationId(),
+                    bookingId,
+                    false,
+                    true,
+                    recent.getFirst().recordedAt()
+            );
         }
 
-        Instant recordedAt = jdbc.queryForObject(
+        return jdbc.queryForObject(
                 "INSERT INTO public.trip_locations (" +
                 "booking_id, driver_id, latitude, longitude, heading_deg, speed_kmph, accuracy_m" +
-                ") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING recorded_at",
-                (rs, i) -> toInstant(rs.getTimestamp("recorded_at")),
+                ") VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, recorded_at",
+                (rs, i) -> new LocationAckResponse(
+                        rs.getObject("id", UUID.class),
+                        bookingId,
+                        true,
+                        false,
+                        toInstant(rs.getTimestamp("recorded_at"))
+                ),
                 bookingId,
                 currentDriverId,
                 request.latitude(),
@@ -248,8 +291,6 @@ public class PostgresTrackingService implements TrackingService {
                 request.speedKmph(),
                 request.accuracyM()
         );
-
-        return new LocationAckResponse(bookingId, true, false, recordedAt);
     }
 
     @Override
@@ -332,10 +373,16 @@ public class PostgresTrackingService implements TrackingService {
                 );
             }
             case LOADING -> {
-                jdbc.update(
-                        "UPDATE public.bookings SET status = 'LOADING'::public.booking_status WHERE id = ?",
-                        bookingId
-                );
+                try {
+                    jdbc.update(
+                            "UPDATE public.bookings " +
+                            "SET status = 'LOADING'::public.booking_status, pickup_otp_verified_at = NOW(), " +
+                            "started_at = COALESCE(started_at, NOW()) WHERE id = ?",
+                            bookingId
+                    );
+                } catch (BadSqlGrammarException ex) {
+                    throw rethrowIfMissingMigration14Column("pickup_otp_verified_at", ex);
+                }
                 jdbc.update(
                         "UPDATE public.booking_stops SET completed_at = COALESCE(completed_at, NOW()) " +
                         "WHERE booking_id = ? AND stop_type = 'PICKUP'::public.booking_stop_type",
@@ -415,16 +462,12 @@ public class PostgresTrackingService implements TrackingService {
         }
     }
 
-    private DriverActiveTripResponse toActiveTripResponse(BookingTripRow row) {
-        BookingStatus current = BookingStatus.valueOf(row.status());
-        List<String> allowed = ALLOWED_TRANSITIONS.getOrDefault(current, List.of())
-                .stream()
-                .map(Enum::name)
-                .toList();
+    private DriverActiveTripResponse toActiveTripResponse(BookingTripRow row, String effectiveStatus) {
+        List<String> allowed = ALLOWED_TRANSITIONS.getOrDefault(effectiveStatus, List.of());
         return new DriverActiveTripResponse(
                 row.id(),
                 row.bookingNumber(),
-                row.status(),
+                effectiveStatus,
                 allowed,
                 row.vehicleId(),
                 row.vehicleCategory(),
@@ -601,14 +644,159 @@ public class PostgresTrackingService implements TrackingService {
         );
     }
 
-    private static Map<BookingStatus, List<BookingStatus>> buildTransitionMap() {
-        Map<BookingStatus, List<BookingStatus>> map = new EnumMap<>(BookingStatus.class);
-        map.put(BookingStatus.DRIVER_ASSIGNED, List.of(BookingStatus.DRIVER_ARRIVED_PICKUP, BookingStatus.CANCELLED_BY_DRIVER));
-        map.put(BookingStatus.DRIVER_ARRIVED_PICKUP, List.of(BookingStatus.LOADING, BookingStatus.CANCELLED_BY_DRIVER));
-        map.put(BookingStatus.LOADING, List.of(BookingStatus.IN_TRANSIT, BookingStatus.CANCELLED_BY_DRIVER));
-        map.put(BookingStatus.IN_TRANSIT, List.of(BookingStatus.ARRIVED_DROP));
-        map.put(BookingStatus.ARRIVED_DROP, List.of(BookingStatus.COMPLETED));
-        return map;
+    private void verifyPickupOtpOrThrow(UUID bookingId, UUID driverId, TripTransitionRequest request) {
+        List<String> otpHashes;
+        try {
+            otpHashes = jdbc.query(
+                    "SELECT pickup_otp_hash FROM public.bookings WHERE id = ?",
+                    (rs, i) -> rs.getString("pickup_otp_hash"),
+                    bookingId
+            );
+        } catch (BadSqlGrammarException ex) {
+            throw rethrowIfMissingMigration14Column("pickup_otp_hash", ex);
+        }
+        String pickupOtpHash = otpHashes.isEmpty() ? null : otpHashes.getFirst();
+
+        Long failedAttemptsObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM public.trip_tracking_events WHERE booking_id = ? AND event_type = ?",
+                Long.class,
+                bookingId,
+                PICKUP_OTP_FAILED_EVENT
+        );
+        long failedAttempts = failedAttemptsObj != null ? failedAttemptsObj : 0L;
+        if (failedAttempts >= MAX_PICKUP_OTP_ATTEMPTS) {
+            throw new PickupOtpRejectedException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "PICKUP_OTP_ATTEMPTS_EXCEEDED",
+                    "Maximum pickup code attempts (" + MAX_PICKUP_OTP_ATTEMPTS + ") exceeded. Contact customer support."
+            );
+        }
+
+        String cleanOtp = trimToNull(request.pickupCode());
+        if (cleanOtp == null || !cleanOtp.matches("^\\d{4,6}$")) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_PICKUP_OTP",
+                    "Enter the 4 to 6 digit Pickup Code from the sender."
+            );
+        }
+
+        if (pickupOtpHash == null || !sha256Hex(cleanOtp).equals(pickupOtpHash)) {
+            long nextFailures = failedAttempts + 1L;
+            jdbc.update(
+                    "INSERT INTO public.trip_tracking_events (" +
+                    "booking_id, driver_id, event_type, description, latitude, longitude" +
+                    ") VALUES (?, ?, ?, ?, ?, ?)",
+                    bookingId,
+                    driverId,
+                    PICKUP_OTP_FAILED_EVENT,
+                    truncate("Failed pickup code attempt " + nextFailures + " of " + MAX_PICKUP_OTP_ATTEMPTS,
+                            EVENT_DESCRIPTION_MAX_LENGTH),
+                    request.latitude(),
+                    request.longitude()
+            );
+            if (nextFailures >= MAX_PICKUP_OTP_ATTEMPTS) {
+                throw new PickupOtpRejectedException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "PICKUP_OTP_ATTEMPTS_EXCEEDED",
+                        "Incorrect Pickup Code. Maximum attempts (" + MAX_PICKUP_OTP_ATTEMPTS
+                                + ") reached; pickup verification is now locked."
+                );
+            }
+            long remaining = MAX_PICKUP_OTP_ATTEMPTS - nextFailures;
+            throw new PickupOtpRejectedException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_PICKUP_OTP",
+                    "Pickup Code does not match sender verification OTP. " + remaining + " attempt(s) remaining."
+            );
+        }
+    }
+
+    private String resolveEffectiveStatus(UUID bookingId, String dbStatus) {
+        if (!BookingStatus.DRIVER_ASSIGNED.name().equals(dbStatus)) {
+            return dbStatus;
+        }
+        Long headingEvents = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM public.trip_tracking_events WHERE booking_id = ? AND event_type = ?",
+                Long.class,
+                bookingId,
+                HEADING_TO_PICKUP_STATUS
+        );
+        return headingEvents != null && headingEvents > 0
+                ? HEADING_TO_PICKUP_STATUS
+                : dbStatus;
+    }
+
+    private static String normalizeTargetStatus(String rawNextStatus) {
+        if (rawNextStatus == null || rawNextStatus.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_TRIP_TRANSITION",
+                    "nextStatus is required."
+            );
+        }
+        return rawNextStatus.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static ApiException rethrowIfMissingMigration14Column(String columnName, BadSqlGrammarException cause) {
+        SQLException sqlException = cause.getSQLException();
+        String sqlState = sqlException != null ? sqlException.getSQLState() : null;
+        String detail = sqlException != null && sqlException.getMessage() != null
+                ? sqlException.getMessage()
+                : cause.getMessage();
+        if ("42703".equals(sqlState)
+                && detail != null
+                && detail.toLowerCase(Locale.ROOT).contains(columnName.toLowerCase(Locale.ROOT))) {
+            log.warn("Missing Migration 14 column '{}' detected during tracking operation.", columnName, cause);
+            return new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "SCHEMA_MIGRATION_REQUIRED",
+                    "Required database schema column is missing (" + columnName + "). Apply canonical Migration 14 before enabling trip OTP verification."
+            );
+        }
+        throw cause;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(String.format(Locale.ROOT, "%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable.", ex);
+        }
+    }
+
+    private static Map<String, List<String>> buildTransitionMap() {
+        return Map.of(
+                BookingStatus.DRIVER_ASSIGNED.name(), List.of(
+                        HEADING_TO_PICKUP_STATUS,
+                        BookingStatus.DRIVER_ARRIVED_PICKUP.name(),
+                        BookingStatus.CANCELLED_BY_DRIVER.name()
+                ),
+                HEADING_TO_PICKUP_STATUS, List.of(
+                        BookingStatus.DRIVER_ARRIVED_PICKUP.name(),
+                        BookingStatus.CANCELLED_BY_DRIVER.name()
+                ),
+                BookingStatus.DRIVER_ARRIVED_PICKUP.name(), List.of(
+                        BookingStatus.LOADING.name(),
+                        BookingStatus.CANCELLED_BY_DRIVER.name()
+                ),
+                BookingStatus.LOADING.name(), List.of(
+                        BookingStatus.IN_TRANSIT.name(),
+                        BookingStatus.CANCELLED_BY_DRIVER.name()
+                ),
+                BookingStatus.IN_TRANSIT.name(), List.of(
+                        BookingStatus.ARRIVED_DROP.name()
+                ),
+                BookingStatus.ARRIVED_DROP.name(), List.of(
+                        BookingStatus.COMPLETED.name()
+                )
+        );
     }
 
     private static String defaultDescriptionFor(BookingStatus status) {
@@ -658,6 +846,6 @@ public class PostgresTrackingService implements TrackingService {
     ) {
     }
 
-    private record ThrottleCheck(boolean throttled, Instant recordedAt) {
+    private record ThrottleCheck(UUID locationId, boolean throttled, Instant recordedAt) {
     }
 }

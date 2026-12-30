@@ -2,11 +2,16 @@ package com.logistics.platform.tracking.controller;
 
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.ApiResponse;
+import com.logistics.platform.driver.dto.DocumentUploadUrlResponse;
+import com.logistics.platform.driver.dto.DriverTripHistoryItemDto;
+import com.logistics.platform.driver.dto.PodUploadUrlRequest;
+import com.logistics.platform.driver.dto.SubmitPodRequest;
 import com.logistics.platform.security.CurrentUserService;
 import com.logistics.platform.tracking.dto.DriverActiveTripResponse;
 import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest;
 import com.logistics.platform.tracking.dto.LocationAckResponse;
 import com.logistics.platform.tracking.dto.TripTransitionRequest;
+import com.logistics.platform.tracking.service.PodService;
 import com.logistics.platform.tracking.service.TrackingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -32,10 +37,16 @@ import java.util.UUID;
 public class DriverTripController {
 
     private final TrackingService trackingService;
+    private final PodService podService;
     private final CurrentUserService currentUserService;
 
-    public DriverTripController(TrackingService trackingService, CurrentUserService currentUserService) {
+    public DriverTripController(
+            TrackingService trackingService,
+            PodService podService,
+            CurrentUserService currentUserService
+    ) {
         this.trackingService = trackingService;
+        this.podService = podService;
         this.currentUserService = currentUserService;
     }
 
@@ -67,6 +78,30 @@ public class DriverTripController {
         return ok(
                 trackingService.recordLocation(bookingId, request, currentUserService.requireUserId()),
                 "Location processed"
+        );
+    }
+
+    @PostMapping("/{bookingId}/pod/upload-url")
+    @Operation(summary = "Issue a private signed upload URL for Proof of Delivery photo or recipient signature")
+    public ResponseEntity<ApiResponse<DocumentUploadUrlResponse>> createPodUploadUrl(
+            @PathVariable UUID bookingId,
+            @Valid @RequestBody PodUploadUrlRequest request
+    ) {
+        return ok(
+                podService.createPodUploadUrl(currentUserService.requireUserId(), bookingId, request),
+                "POD signed upload URL created"
+        );
+    }
+
+    @PostMapping("/{bookingId}/pod")
+    @Operation(summary = "Submit Proof of Delivery, complete trip, and append driver earnings ledger")
+    public ResponseEntity<ApiResponse<DriverTripHistoryItemDto>> submitPod(
+            @PathVariable UUID bookingId,
+            @Valid @RequestBody SubmitPodRequest request
+    ) {
+        return ok(
+                podService.submitProofOfDelivery(currentUserService.requireUserId(), bookingId, request),
+                "Proof of Delivery submitted"
         );
     }
 

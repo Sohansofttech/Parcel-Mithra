@@ -2,12 +2,18 @@ package com.logistics.platform;
 
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.dispatch.service.DispatchService;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import javax.sql.DataSource;
 
 import java.util.List;
 import java.util.UUID;
@@ -28,11 +34,32 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @Tag("postgres-integration")
 @SpringBootTest
 @ActiveProfiles("dev-db")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @EnabledIfEnvironmentVariable(named = "DISPATCH_CONCURRENCY_IT_ENABLED", matches = "true")
 class PostgresDispatchConcurrencyIT {
 
+    @DynamicPropertySource
+    static void configureDisposableTestDatabase(DynamicPropertyRegistry registry) {
+        String validatedUrl = DisposablePostgresTestGuard.requireDisposableTestDbUrl(
+                System.getenv("DISPATCH_IT_DB_URL"),
+                "DISPATCH_IT_DB_URL"
+        );
+        registry.add("spring.datasource.url", () -> validatedUrl);
+        registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("DISPATCH_IT_DB_USERNAME", "postgres"));
+        registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("DISPATCH_IT_DB_PASSWORD", "postgres"));
+        registry.add("spring.datasource.hikari.data-source-properties.sslmode", () -> "disable");
+    }
+
+    @Autowired
+    private DataSource dataSource;
+
     @Autowired
     private DispatchService dispatchService;
+
+    @BeforeAll
+    void verifyDisposableDatabase() {
+        DisposablePostgresTestGuard.assertDataSourceIsDisposable(dataSource, "DISPATCH_IT_DB_URL");
+    }
 
     @Test
     void concurrentAcceptOnSameBookingAllowsOnlyOneWinner() throws Exception {
