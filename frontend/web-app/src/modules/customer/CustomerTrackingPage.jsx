@@ -1,19 +1,36 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Info, MapPin, PackagePlus, RefreshCw } from 'lucide-react';
+import {
+  Bike,
+  Clock,
+  Info,
+  MapPin,
+  PackagePlus,
+  RefreshCw,
+  Star,
+  UserCheck,
+} from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
+import { LiveTrackingMap } from '@/modules/customer/components/LiveTrackingMap';
 import { ShipmentProgress } from '@/modules/customer/components/ShipmentProgress';
 import {
   ACTIVE_BOOKING_STATUSES,
   getBookingStatusTone,
-  getStopAddress,
 } from '@/modules/customer/utils/bookingHelpers';
 import { useAuth } from '@/hooks/useAuth';
 import { customerService } from '@/services/api/customerService';
 import { formatDateTime, formatErrorMessage } from '@/utils/formatters';
+
+const TRACKING_POLL_INTERVAL_MS = 8000;
+
+function formatStopTypeLabel(stopType, index) {
+  if (stopType === 'PICKUP') return 'Pickup Location';
+  if (stopType === 'DROP') return 'Delivery Location';
+  return `Waypoint ${index}`;
+}
 
 export function CustomerTrackingPage() {
   const { isCustomerPreview } = useAuth();
@@ -22,47 +39,179 @@ export function CustomerTrackingPage() {
 
   const [bookings, setBookings] = useState([]);
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [trackingError, setTrackingError] = useState('');
+  const [authBlocked, setAuthBlocked] = useState(false);
+  const [isPageVisible, setIsPageVisible] = useState(() =>
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
+  );
 
-  const loadTracking = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError('');
-
-    try {
-      const listRes = await customerService.getBookings({ page: 0, size: 20 });
-      const items = Array.isArray(listRes.data?.items) ? listRes.data.items : [];
-      setBookings(items);
-
-      let target = null;
-      if (requestedId) {
-        target = items.find((b) => b.bookingId === requestedId) || null;
-        if (!target && !isCustomerPreview) {
-          const detailRes = await customerService.getBookingById(requestedId);
-          target = detailRes.data || null;
-        }
-      }
-      if (!target) {
-        target = items.find((b) => ACTIVE_BOOKING_STATUSES.has(b.status)) || items[0] || null;
-      }
-      setSelectedBooking(target);
-    } catch (err) {
-      setError(formatErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [requestedId, isCustomerPreview]);
+  const trackingInFlightRef = useRef(false);
+  const activeBookingIdRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    loadTracking(false);
-  }, [loadTracking]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const handleVisibilityChange = () => {
+      setIsPageVisible(document.visibilityState !== 'hidden');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  const fetchTrackingDetails = useCallback(
+    async (bookingId, { isRefresh = false } = {}) => {
+      if (!bookingId || isCustomerPreview || trackingInFlightRef.current) {
+        return;
+      }
+
+      trackingInFlightRef.current = true;
+      if (isRefresh) setRefreshing(true);
+      setTrackingError('');
+
+      try {
+        const res = await customerService.getBookingTracking(bookingId);
+        if (!isMountedRef.current || activeBookingIdRef.current !== bookingId) {
+          return;
+        }
+        setTracking(res?.data || null);
+        setAuthBlocked(false);
+      } catch (err) {
+        if (!isMountedRef.current || activeBookingIdRef.current !== bookingId) {
+          return;
+        }
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          setAuthBlocked(true);
+        }
+        setTrackingError(formatErrorMessage(err));
+      } finally {
+        trackingInFlightRef.current = false;
+        if (isMountedRef.current && isRefresh) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [isCustomerPreview]
+  );
+
+  const loadBookings = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError('');
+
+      try {
+        const listRes = await customerService.getBookings({ page: 0, size: 20 });
+        if (!isMountedRef.current) return;
+        const items = Array.isArray(listRes.data?.items) ? listRes.data.items : [];
+        setBookings(items);
+
+        let target = null;
+        if (requestedId) {
+          target = items.find((b) => b.bookingId === requestedId) || null;
+          if (!target && !isCustomerPreview) {
+            const detailRes = await customerService.getBookingById(requestedId);
+            if (!isMountedRef.current) return;
+            target = detailRes.data || null;
+          }
+        }
+        if (!target) {
+          target = items.find((b) => ACTIVE_BOOKING_STATUSES.has(b.status)) || items[0] || null;
+        }
+
+        activeBookingIdRef.current = target?.bookingId || null;
+        setSelectedBooking(target);
+        setTracking(null);
+        setAuthBlocked(false);
+
+        if (target?.bookingId && !isCustomerPreview) {
+          await fetchTrackingDetails(target.bookingId, { isRefresh: false });
+        }
+      } catch (err) {
+        if (isMountedRef.current) {
+          setError(formatErrorMessage(err));
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [requestedId, isCustomerPreview, fetchTrackingDetails]
+  );
+
+  useEffect(() => {
+    loadBookings(false);
+  }, [loadBookings]);
+
+  const effectiveStatus = tracking?.status || selectedBooking?.status;
+  const isActiveTrip = Boolean(effectiveStatus && ACTIVE_BOOKING_STATUSES.has(effectiveStatus));
+
+  useEffect(() => {
+    const bookingId = selectedBooking?.bookingId;
+    if (
+      isCustomerPreview ||
+      !bookingId ||
+      !isActiveTrip ||
+      !isPageVisible ||
+      authBlocked
+    ) {
+      return undefined;
+    }
+
+    const intervalId = window.setInterval(() => {
+      fetchTrackingDetails(bookingId, { isRefresh: false });
+    }, TRACKING_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    selectedBooking?.bookingId,
+    isCustomerPreview,
+    isActiveTrip,
+    isPageVisible,
+    authBlocked,
+    fetchTrackingDetails,
+  ]);
+
+  const handleSelectBooking = (bookingId) => {
+    const found = bookings.find((b) => b.bookingId === bookingId);
+    if (!found) return;
+    activeBookingIdRef.current = found.bookingId;
+    setSelectedBooking(found);
+    setTracking(null);
+    setTrackingError('');
+    setAuthBlocked(false);
+    if (!isCustomerPreview) {
+      fetchTrackingDetails(found.bookingId, { isRefresh: false });
+    }
+  };
 
   if (loading) {
     return <LoadingState label="Loading shipment tracking…" />;
   }
+
+  const displayStops = Array.isArray(tracking?.stops) && tracking.stops.length > 0
+    ? [...tracking.stops].sort((a, b) => (a.sequenceOrder ?? 0) - (b.sequenceOrder ?? 0))
+    : Array.isArray(selectedBooking?.stops)
+      ? selectedBooking.stops
+      : [];
+
+  const displayEvents = Array.isArray(tracking?.events) ? tracking.events : [];
+  const driverInfo = tracking?.driver || null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -70,13 +219,17 @@ export function CustomerTrackingPage() {
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900">Live Tracking</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Track real-time booking status and delivery milestones from your Parcel Mithra orders.
+            Track real-time booking status, driver location, and delivery milestones for your Parcel Mithra orders.
           </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          onClick={() => loadTracking(true)}
+          onClick={() =>
+            selectedBooking?.bookingId
+              ? fetchTrackingDetails(selectedBooking.bookingId, { isRefresh: true })
+              : loadBookings(true)
+          }
           disabled={refreshing || isCustomerPreview}
         >
           <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -84,19 +237,33 @@ export function CustomerTrackingPage() {
         </Button>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-        <span>
-          Displays verified booking status and stop details from <code className="font-mono">GET /api/v1/customers/bookings</code>.
-          Live driver GPS coordinates and driver contact telemetry will appear automatically once the backend tracking endpoint is enabled.
-        </span>
-      </div>
+      {isCustomerPreview && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
+          <span>
+            Development Preview Mode: live tracking polling is disabled. Sign in with a customer account to view live driver GPS updates.
+          </span>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <span>{error}</span>
-          <Button size="sm" variant="outline" onClick={() => loadTracking(false)}>
+          <Button size="sm" variant="outline" onClick={() => loadBookings(false)}>
             Retry
+          </Button>
+        </div>
+      )}
+
+      {trackingError && selectedBooking && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>Live tracking update unavailable: {trackingError}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => fetchTrackingDetails(selectedBooking.bookingId, { isRefresh: true })}
+          >
+            Retry Tracking
           </Button>
         </div>
       )}
@@ -125,10 +292,7 @@ export function CustomerTrackingPage() {
               <select
                 id="tracking-select"
                 value={selectedBooking.bookingId}
-                onChange={(e) => {
-                  const found = bookings.find((b) => b.bookingId === e.target.value);
-                  if (found) setSelectedBooking(found);
-                }}
+                onChange={(e) => handleSelectBooking(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
                 {bookings.map((b) => (
@@ -144,30 +308,117 @@ export function CustomerTrackingPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
-                  {selectedBooking.bookingNumber || selectedBooking.bookingId}
+                  {tracking?.bookingNumber || selectedBooking.bookingNumber || selectedBooking.bookingId}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Booked {formatDateTime(selectedBooking.createdAt)} · {selectedBooking.vehicleCategory}
+                  Booked {formatDateTime(selectedBooking.createdAt)} ·{' '}
+                  {tracking?.vehicleCategory || selectedBooking.vehicleCategory}
+                  {tracking?.estimatedDistanceKm != null && (
+                    <> · {tracking.estimatedDistanceKm} km</>
+                  )}
+                  {tracking?.estimatedDurationMin != null && (
+                    <> · ~{tracking.estimatedDurationMin} min</>
+                  )}
                 </p>
               </div>
-              <StatusBadge tone={getBookingStatusTone(selectedBooking.status)}>
-                {selectedBooking.status}
+              <StatusBadge tone={getBookingStatusTone(effectiveStatus)}>
+                {effectiveStatus}
               </StatusBadge>
             </div>
 
-            <ShipmentProgress status={selectedBooking.status} />
+            <ShipmentProgress status={effectiveStatus} />
+
+            <LiveTrackingMap
+              stops={displayStops}
+              latestLocation={tracking?.latestLocation || null}
+              isActiveTrip={isActiveTrip}
+            />
+
+            {driverInfo && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700">
+                      <UserCheck className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {driverInfo.driverName || 'Assigned Driver'}
+                      </p>
+                      <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Bike className="h-3.5 w-3.5 text-slate-400" />
+                        <span>
+                          {[driverInfo.vehicleMake, driverInfo.vehicleModel]
+                            .filter(Boolean)
+                            .join(' ') || 'Two-Wheeler'}
+                          {driverInfo.vehicleRegistrationNumber
+                            ? ` · ${driverInfo.vehicleRegistrationNumber}`
+                            : ''}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  {driverInfo.ratingAvg != null && (
+                    <div className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                      <span>{Number(driverInfo.ratingAvg).toFixed(1)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-4 text-sm sm:grid-cols-2">
-              <div className="rounded-lg border border-slate-200 p-4">
-                <p className="text-xs font-semibold uppercase text-slate-500">Pickup Location</p>
-                <p className="mt-1 text-slate-900">{getStopAddress(selectedBooking.stops, 'PICKUP')}</p>
-              </div>
-              <div className="rounded-lg border border-slate-200 p-4">
-                <p className="text-xs font-semibold uppercase text-slate-500">Delivery Location</p>
-                <p className="mt-1 text-slate-900">{getStopAddress(selectedBooking.stops, 'DROP')}</p>
-              </div>
+              {displayStops.map((stop, index) => (
+                <div
+                  key={stop.stopId || `${stop.stopType}-${index}`}
+                  className="rounded-lg border border-slate-200 p-4"
+                >
+                  <p className="text-xs font-semibold uppercase text-slate-500">
+                    {formatStopTypeLabel(stop.stopType, index)}
+                  </p>
+                  <p className="mt-1 font-medium text-slate-900">{stop.addressLine || '—'}</p>
+                  {stop.landmark && (
+                    <p className="mt-0.5 text-xs text-slate-500">Landmark: {stop.landmark}</p>
+                  )}
+                  {(stop.arrivedAt || stop.completedAt) && (
+                    <p className="mt-2 text-xs text-emerald-700">
+                      {stop.completedAt
+                        ? `Completed ${formatDateTime(stop.completedAt)}`
+                        : `Arrived ${formatDateTime(stop.arrivedAt)}`}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
+
+          {displayEvents.length > 0 && (
+            <section className="rounded-xl border border-slate-200 bg-white p-6">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Tracking Timeline
+              </h3>
+              <ol className="mt-4 space-y-3">
+                {displayEvents.map((event) => (
+                  <li
+                    key={event.eventId || `${event.eventType}-${event.recordedAt}`}
+                    className="flex items-start justify-between gap-3 border-l-2 border-brand-200 pl-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {event.description || event.eventType}
+                      </p>
+                      <p className="text-slate-500">{event.eventType}</p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-slate-500">
+                      <Clock className="h-3 w-3" />
+                      {formatDateTime(event.recordedAt)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </div>
       )}
     </div>

@@ -268,6 +268,17 @@ export const customerService = {
     return { data: data?.data ?? data, isDemo: false };
   },
 
+  async getBookingTracking(bookingId) {
+    if (!bookingId) {
+      throw new Error('Booking ID is required.');
+    }
+    if (isCustomerPreviewEnabled()) {
+      return { data: null, isDemo: true, isPreview: true };
+    }
+    const { data } = await apiClient.get(`/customers/bookings/${bookingId}/tracking`);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
   async cancelBooking(id, reason) {
     assertWritableInPreview();
     const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
