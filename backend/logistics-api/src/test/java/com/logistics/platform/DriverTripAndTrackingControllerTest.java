@@ -6,8 +6,8 @@ import com.logistics.platform.driver.dto.DocumentUploadUrlResponse;
 import com.logistics.platform.driver.dto.DriverTripHistoryItemDto;
 import com.logistics.platform.driver.dto.DriverTripHistoryItemDto.PodSummaryDto;
 import com.logistics.platform.driver.service.DriverTripService;
-import com.logistics.platform.tracking.dto.DriverLocationUpdateRequest.DriverLocationAckDto;
-import com.logistics.platform.tracking.service.DriverTrackingService;
+import com.logistics.platform.tracking.dto.LocationAckResponse;
+import com.logistics.platform.tracking.service.TrackingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -46,7 +46,7 @@ class DriverTripAndTrackingControllerTest {
     private DriverTripService driverTripService;
 
     @MockitoBean
-    private DriverTrackingService driverTrackingService;
+    private TrackingService trackingService;
 
     @Test
     void unauthenticatedTripAndTrackingEndpointsReturn401() throws Exception {
@@ -162,8 +162,17 @@ class DriverTripAndTrackingControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_ERROR"));
 
-        when(driverTrackingService.recordDriverLocation(eq(userId), any()))
-                .thenReturn(new DriverLocationAckDto(locationId, bookingId, Instant.parse("2026-12-28T07:35:00Z")));
+        mockMvc.perform(post(TRACKING_URL)
+                        .with(jwt().jwt(j -> j.subject(userId.toString()))
+                                .authorities(() -> "ROLE_DRIVER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"latitude\":12.9716,\"longitude\":77.5946}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_ERROR"));
+
+        Instant persistedAt = Instant.parse("2026-12-28T07:35:00Z");
+        when(trackingService.recordLocation(eq(bookingId), any(), eq(userId)))
+                .thenReturn(new LocationAckResponse(locationId, bookingId, true, false, persistedAt));
 
         mockMvc.perform(post(TRACKING_URL)
                         .with(jwt().jwt(j -> j.subject(userId.toString()))
@@ -172,6 +181,22 @@ class DriverTripAndTrackingControllerTest {
                         .content("{\"bookingId\":\"" + bookingId + "\",\"latitude\":12.9716,\"longitude\":77.5946,\"headingDeg\":90.0,\"speedKmph\":28.5,\"accuracyM\":12.0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Driver location recorded"))
+                .andExpect(jsonPath("$.data.id").value(locationId.toString()))
+                .andExpect(jsonPath("$.data.bookingId").value(bookingId.toString()))
+                .andExpect(jsonPath("$.data.recordedAt").value(persistedAt.toString()));
+
+        when(trackingService.recordLocation(eq(bookingId), any(), eq(userId)))
+                .thenReturn(new LocationAckResponse(locationId, bookingId, false, true, persistedAt));
+
+        mockMvc.perform(post(TRACKING_URL)
+                        .with(jwt().jwt(j -> j.subject(userId.toString()))
+                                .authorities(() -> "ROLE_DRIVER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingId\":\"" + bookingId + "\",\"latitude\":12.9716,\"longitude\":77.5946}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Driver location throttled"))
                 .andExpect(jsonPath("$.data.id").value(locationId.toString()))
                 .andExpect(jsonPath("$.data.bookingId").value(bookingId.toString()));
     }
