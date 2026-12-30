@@ -2,7 +2,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KYC_STATUS, VEHICLE_CATEGORY_TWO_WHEELER } from '@/constants/appConstants';
+import {
+  DRIVER_AVAILABILITY,
+  KYC_STATUS,
+  VEHICLE_CATEGORY_TWO_WHEELER,
+} from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
@@ -16,11 +20,9 @@ import {
   validateTwoWheelerPayloadKg,
   validateVehicleRegistration,
 } from '@/modules/driver/utils/driverValidators';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverOnboardingService from '@/services/driver/driverOnboardingService';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
+import * as driverVehicleService from '@/services/driver/driverVehicleService';
 
 function renderDriverSubRoute(initialEntry) {
   return render(
@@ -49,8 +51,81 @@ describe('Driver Phase 3 — Validators, Onboarding, Document Upload & Two-Wheel
     'geolocation'
   );
 
+  let onboardingState;
+  let vehicleState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    onboardingState = {
+      kycStatus: KYC_STATUS.NOT_SUBMITTED,
+      governmentIdType: 'AADHAAR',
+      governmentIdMasked: 'XXXX-XXXX-4912',
+      licenseNumber: 'KA0320210045812',
+      licenseExpiryDate: '2030-12-31',
+      licenseClass: 'MCWG',
+      bankAccountHolder: 'Karthik Gowda',
+      bankName: 'HDFC Bank',
+      bankAccountMasked: 'XXXXXXXX7412',
+      bankIfscCode: 'HDFC0001234',
+      bankUpiId: 'karthik@hdfcbank',
+      documents: {
+        identityProof: { type: 'identityProof', status: KYC_STATUS.NOT_SUBMITTED },
+      },
+    };
+    vehicleState = {
+      id: 'veh-1',
+      category: VEHICLE_CATEGORY_TWO_WHEELER,
+      twoWheelerType: 'SCOOTER',
+      registrationNumber: 'KA01AB1234',
+      make: 'Honda',
+      model: 'Activa 6G',
+      payloadCapacityKg: 25,
+      lengthFt: 1.5,
+      widthFt: 1.2,
+      heightFt: 1.3,
+      insurancePolicyNumber: 'ACKO-12345',
+      insuranceExpiryDate: '2029-12-31',
+      verificationStatus: KYC_STATUS.PENDING,
+    };
+
+    vi.spyOn(driverProfileService, 'getProfile').mockResolvedValue({
+      data: {
+        id: 'drv-1',
+        fullName: 'Karthik Gowda',
+        phoneE164: '+919845012345',
+        operatingCity: 'Bengaluru',
+        kycStatus: KYC_STATUS.NOT_SUBMITTED,
+        availabilityStatus: DRIVER_AVAILABILITY.OFFLINE,
+        serviceAreas: ['Indiranagar'],
+        serviceRadiusKm: 5,
+      },
+      isSampleData: false,
+    });
+    vi.spyOn(driverOnboardingService, 'getOnboardingStatus').mockImplementation(async () => ({
+      data: { ...onboardingState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverOnboardingService, 'submitOnboarding').mockImplementation(async (payload) => {
+      onboardingState = {
+        ...onboardingState,
+        ...payload,
+        kycStatus: KYC_STATUS.PENDING,
+      };
+      return { data: { ...onboardingState }, isSampleData: false };
+    });
+    vi.spyOn(driverVehicleService, 'getVehicle').mockImplementation(async () => ({
+      data: { ...vehicleState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverVehicleService, 'saveVehicle').mockImplementation(async (payload) => {
+      vehicleState = {
+        ...vehicleState,
+        ...payload,
+        category: VEHICLE_CATEGORY_TWO_WHEELER,
+        payloadCapacityKg: Number(payload.payloadCapacityKg),
+      };
+      return { data: { ...vehicleState }, isSampleData: false };
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -142,7 +217,6 @@ describe('Driver Phase 3 — Validators, Onboarding, Document Upload & Two-Wheel
     await user.click(screen.getByRole('button', { name: /Retry Upload/i }));
     expect(onRetry).not.toHaveBeenCalled();
 
-    // Selecting a valid file populates lastFile, then retry button invokes onRetry
     const fileInput = document.querySelector('input[type="file"]');
     const validFile = new File(['%PDF'], 'id.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [validFile] } });
@@ -180,9 +254,7 @@ describe('Driver Phase 3 — Validators, Onboarding, Document Upload & Two-Wheel
     expect(
       await screen.findByText(/KYC status is now PENDING review/i)
     ).toBeInTheDocument();
-    expect(getDriverSampleStore({ DEV: true }).onboarding.kycStatus).toBe(
-      KYC_STATUS.PENDING
-    );
+    expect(onboardingState.kycStatus).toBe(KYC_STATUS.PENDING);
   });
 
   it('shows upload error retry UI when document upload service fails', async () => {
@@ -235,9 +307,7 @@ describe('Driver Phase 3 — Validators, Onboarding, Document Upload & Two-Wheel
         screen.getByText(/Two-wheeler vehicle details saved/i)
       ).toBeInTheDocument();
     });
-    expect(getDriverSampleStore({ DEV: true }).vehicle.payloadCapacityKg).toBe(30);
-    expect(getDriverSampleStore({ DEV: true }).vehicle.category).toBe(
-      VEHICLE_CATEGORY_TWO_WHEELER
-    );
+    expect(vehicleState.payloadCapacityKg).toBe(30);
+    expect(vehicleState.category).toBe(VEHICLE_CATEGORY_TWO_WHEELER);
   });
 });

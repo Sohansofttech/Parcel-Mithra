@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const VALID_STATES = new Set(['granted', 'prompt', 'denied']);
 
@@ -6,7 +6,7 @@ function isGeolocationSupported() {
   return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
 }
 
-export function useDriverLocationPermission({ trackLive = false } = {}) {
+export function useDriverLocationPermission({ trackLive = false, onLocationSample } = {}) {
   const supported = isGeolocationSupported();
   const [permissionState, setPermissionState] = useState(
     supported ? 'unknown' : 'unsupported'
@@ -14,6 +14,8 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
   const [isRequesting, setIsRequesting] = useState(false);
   const [lastLocationAt, setLastLocationAt] = useState(null);
   const [error, setError] = useState(null);
+  const sampleCallbackRef = useRef(onLocationSample);
+  sampleCallbackRef.current = onLocationSample;
 
   useEffect(() => {
     if (!isGeolocationSupported()) {
@@ -68,10 +70,13 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
 
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        () => {
+        (position) => {
           setIsRequesting(false);
           setPermissionState('granted');
           setLastLocationAt(new Date().toISOString());
+          if (position?.coords && typeof sampleCallbackRef.current === 'function') {
+            sampleCallbackRef.current(position.coords);
+          }
           resolve('granted');
         },
         (geoError) => {
@@ -111,9 +116,12 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
     }
 
     const watchId = navigator.geolocation.watchPosition(
-      () => {
+      (position) => {
         setLastLocationAt(new Date().toISOString());
         setError(null);
+        if (position?.coords && typeof sampleCallbackRef.current === 'function') {
+          sampleCallbackRef.current(position.coords);
+        }
       },
       (geoError) => {
         if (geoError?.code === 1) {

@@ -2,7 +2,6 @@ import { AlertCircle, MapPinOff, Radio, RefreshCw, WifiOff } from 'lucide-react'
 import { Button } from '@/components/common/Button';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { cn, formatErrorMessage } from '@/utils/formatters';
-import { SampleDataBanner } from './SampleDataBanner';
 
 export function DriverLoadingState({ label = 'Loading driver workspace…' }) {
   return <LoadingState label={label} />;
@@ -137,11 +136,9 @@ export function DriverStateFeedback({
   locationPermission = 'unknown',
   onRequestLocation,
   isRequestingLocation = false,
-  isSampleData = false,
 }) {
   return (
     <div className="space-y-3">
-      <SampleDataBanner isSampleData={isSampleData} />
       <DriverOfflineBanner isOffline={isOffline} />
       <DriverLocationDeniedBanner
         permissionState={locationPermission}

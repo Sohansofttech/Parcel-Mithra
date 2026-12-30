@@ -30,15 +30,13 @@ export function validateOnboardingFile(file) {
   }
 }
 
-export async function getOnboardingStatus(options = {}) {
+export async function getOnboardingStatus() {
   return runDriverService({
-    env: options.env,
-    liveRequest: () => apiClient.get('/drivers/onboarding'),
-    sampleResolver: (store) => store.onboarding,
+    liveRequest: () => apiClient.get('/driver/onboarding'),
   });
 }
 
-export async function submitOnboarding(payload, options = {}) {
+export async function submitOnboarding(payload) {
   const safePayload = {
     governmentIdType: payload?.governmentIdType,
     governmentIdMasked: payload?.governmentIdMasked,
@@ -58,80 +56,53 @@ export async function submitOnboarding(payload, options = {}) {
   }
 
   return runDriverService({
-    env: options.env,
-    liveRequest: () => apiClient.post('/drivers/onboarding', safePayload),
-    sampleResolver: (store) => {
-      // KYC approval is strictly server/admin-controlled; submission always enters PENDING review.
-      store.onboarding = {
-        ...store.onboarding,
-        ...safePayload,
-        kycStatus: KYC_STATUS.PENDING,
-        rejectionReason: null,
-        submittedAt: new Date().toISOString(),
-      };
-      store.profile = {
-        ...store.profile,
-        kycStatus: KYC_STATUS.PENDING,
-        licenseNumber: safePayload.licenseNumber || store.profile.licenseNumber,
-        licenseExpiryDate:
-          safePayload.licenseExpiryDate || store.profile.licenseExpiryDate,
-        bankDetails: safePayload.bankIfscCode
-          ? {
-              accountHolderName: safePayload.bankAccountHolder,
-              bankName: safePayload.bankName,
-              accountNumberMasked: safePayload.bankAccountMasked,
-              ifscCode: safePayload.bankIfscCode,
-              upiId: safePayload.bankUpiId,
-              verificationStatus: KYC_STATUS.PENDING,
-            }
-          : store.profile.bankDetails,
-      };
-      return store.onboarding;
-    },
+    liveRequest: () => apiClient.post('/driver/onboarding', safePayload),
   });
 }
 
-export async function uploadDocument(documentType, file, options = {}) {
+async function uploadBinaryToSignedUrl(uploadUrl, file) {
+  const response = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': file.type,
+      'x-upsert': 'true',
+    },
+    body: file,
+  });
+  if (!response.ok) {
+    throw new Error(`Document upload to storage failed (HTTP ${response.status}).`);
+  }
+}
+
+export async function uploadDocument(documentType, file) {
   if (!documentType) {
     throw new Error('Document type is required.');
   }
 
   validateOnboardingFile(file);
 
-  return runDriverService({
-    env: options.env,
+  const signedResponse = await runDriverService({
     liveRequest: () =>
-      apiClient.post('/drivers/documents/upload-url', {
+      apiClient.post('/driver/documents/upload-url', {
         documentType,
         fileName: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
       }),
-    sampleResolver: (store) => {
-      const existing = store.onboarding.documents[documentType] || {
-        type: documentType,
-        label: documentType,
-        required: false,
-      };
+  });
 
-      const uploadedAt = new Date().toISOString();
-      const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const signed = signedResponse.data;
+  if (!signed?.uploadUrl || !signed?.storagePath) {
+    throw new Error('Signed upload URL was not returned by the server.');
+  }
 
-      // Honest upload metadata only — never mark uploaded documents as APPROVED client-side.
-      const updatedDoc = {
-        ...existing,
-        type: documentType,
-        fileName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-        storagePath: `driver-kyc/${store.profile.id}/${documentType}-${safeFileName}`,
-        uploadedAt,
-        status: KYC_STATUS.PENDING,
-        rejectionReason: null,
-      };
+  await uploadBinaryToSignedUrl(signed.uploadUrl, file);
 
-      store.onboarding.documents[documentType] = updatedDoc;
-      return updatedDoc;
-    },
+  return runDriverService({
+    liveRequest: () =>
+      apiClient.post('/driver/documents/confirm', {
+        documentType,
+        storagePath: signed.storagePath,
+      }),
   });
 }

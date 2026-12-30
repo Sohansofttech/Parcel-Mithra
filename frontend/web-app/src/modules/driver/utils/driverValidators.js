@@ -20,6 +20,8 @@ export const BANK_ACCOUNT_REGEX = /^\d{9,18}$/;
 export const MASKED_BANK_ACCOUNT_REGEX = /^X{4,14}\d{4}$/i;
 export const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/;
 export const OTP_CODE_REGEX = /^\d{4,6}$/;
+export const REQUIRE_DOCUMENT_UPLOADS =
+  String(import.meta.env.VITE_REQUIRE_DOCUMENT_UPLOADS || 'false').toLowerCase() === 'true';
 
 export function normalizeAlphaNumeric(value = '') {
   return String(value).replace(/[\s-]+/g, '').toUpperCase().trim();
@@ -262,7 +264,12 @@ export function validateOtpCode(value, label = 'Verification code') {
   return null;
 }
 
-export function validateOnboardingForm(values, documents = {}, referenceDate = new Date()) {
+export function validateOnboardingForm(
+  values,
+  documents = {},
+  referenceDate = new Date(),
+  options = {}
+) {
   const errors = {};
 
   const fullNameError = validateFullName(values.fullName);
@@ -315,12 +322,15 @@ export function validateOnboardingForm(values, documents = {}, referenceDate = n
   const upiErr = validateUpiId(values.bankUpiId);
   if (upiErr) errors.bankUpiId = upiErr;
 
-  const missingRequiredDocs = Object.values(documents)
-    .filter((doc) => doc.required && doc.status === 'NOT_SUBMITTED')
-    .map((doc) => doc.label || doc.type);
+  const requireDocuments = options.requireDocuments ?? REQUIRE_DOCUMENT_UPLOADS;
+  if (requireDocuments) {
+    const missingRequiredDocs = Object.values(documents)
+      .filter((doc) => doc.required && doc.status === 'NOT_SUBMITTED')
+      .map((doc) => doc.label || doc.type);
 
-  if (missingRequiredDocs.length > 0) {
-    errors.documents = `Upload all required documents before submitting: ${missingRequiredDocs.join(', ')}.`;
+    if (missingRequiredDocs.length > 0) {
+      errors.documents = `Upload all required documents before submitting: ${missingRequiredDocs.join(', ')}.`;
+    }
   }
 
   if (!values.declarationAccepted) {

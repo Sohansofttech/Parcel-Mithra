@@ -6,16 +6,13 @@ import {
   KYC_STATUS,
   VEHICLE_CATEGORY_TWO_WHEELER,
 } from '@/constants/appConstants';
-import {
-  assertDevSampleModeAllowed,
-  isDriverSampleModeEnabled,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
+import { unwrapApiResponse } from '@/services/driver/driverServiceHelper';
 import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverOnboardingService from '@/services/driver/driverOnboardingService';
 import * as driverVehicleService from '@/services/driver/driverVehicleService';
 import * as driverJobService from '@/services/driver/driverJobService';
 import * as driverEarningsService from '@/services/driver/driverEarningsService';
+import * as driverTrackingService from '@/services/driver/driverTrackingService';
 
 vi.mock('@/services/api/apiClient', () => ({
   default: {
@@ -26,36 +23,26 @@ vi.mock('@/services/api/apiClient', () => ({
   },
 }));
 
-describe('driverMockData & sample mode guardrails', () => {
+describe('live driver services & storage upload flows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetDriverSampleStore({ DEV: true });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
   });
 
-  it('throws "Live backend API required" when sample data is requested in production', () => {
-    expect(() => assertDevSampleModeAllowed({ DEV: false })).toThrow(
-      /Live backend API required/i
-    );
-    expect(() =>
-      isDriverSampleModeEnabled({
-        DEV: false,
-        VITE_USE_DRIVER_SAMPLE_DATA: 'true',
+  it('unwraps ApiResponse payloads cleanly including null data envelopes', () => {
+    expect(
+      unwrapApiResponse({
+        data: { success: true, message: 'No vehicle registered yet' },
       })
-    ).toThrow(/Live backend API required/i);
-    expect(isDriverSampleModeEnabled({ DEV: false })).toBe(false);
+    ).toBeNull();
+    expect(
+      unwrapApiResponse({
+        data: { success: true, data: { id: 'veh-1' } },
+      })
+    ).toEqual({ id: 'veh-1' });
   });
 
-  it('returns sample data with isSampleData: true in DEV mode', async () => {
-    const { data, isSampleData } = await driverProfileService.getProfile({
-      env: { DEV: true },
-    });
-
-    expect(isSampleData).toBe(true);
-    expect(data.operatingCity).toBe('Bengaluru');
-    expect(data.serviceAreas).toContain('Indiranagar');
-  });
-
-  it('calls apiClient and returns isSampleData: false when VITE_USE_DRIVER_SAMPLE_DATA is "false"', async () => {
+  it('calls GET /driver/me and returns isSampleData: false', async () => {
     apiClient.get.mockResolvedValueOnce({
       data: {
         success: true,
@@ -63,113 +50,246 @@ describe('driverMockData & sample mode guardrails', () => {
       },
     });
 
-    const { data, isSampleData } = await driverProfileService.getProfile({
-      env: { DEV: true, VITE_USE_DRIVER_SAMPLE_DATA: 'false' },
-    });
+    const { data, isSampleData } = await driverProfileService.getProfile();
 
-    expect(apiClient.get).toHaveBeenCalledWith('/drivers/me');
+    expect(apiClient.get).toHaveBeenCalledWith('/driver/me');
     expect(isSampleData).toBe(false);
     expect(data).toEqual({ id: 'live-drv-1', operatingCity: 'Bengaluru' });
   });
 
-  it('validates onboarding document uploads and never approves KYC client-side', async () => {
+  it('uploads onboarding document in two steps (signed upload URL + binary PUT + confirm) and stays PENDING', async () => {
     const invalidFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     await expect(
-      driverOnboardingService.uploadDocument('identityProof', invalidFile, {
-        env: { DEV: true },
+      driverOnboardingService.uploadDocument('identityProof', invalidFile)
+    ).rejects.toThrow(/Unsupported file|JPEG, PNG, or PDF|Invalid/i);
+
+    apiClient.post
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            storageBucket: 'driver-documents',
+            storagePath: 'user-1/drivingLicense-uuid.pdf',
+            uploadUrl: 'https://nhhfccgxdngwkgklyfhh.supabase.co/storage/v1/object/upload/sign/driver-documents/user-1/drivingLicense-uuid.pdf?token=abc',
+            status: KYC_STATUS.PENDING,
+          },
+        },
       })
-    ).rejects.toThrow(/Unsupported file format/i);
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            type: 'drivingLicense',
+            fileName: 'drivingLicense-uuid.pdf',
+            storagePath: 'user-1/drivingLicense-uuid.pdf',
+            status: KYC_STATUS.PENDING,
+          },
+        },
+      });
 
     const validFile = new File(['%PDF-1.4'], 'dl.pdf', {
       type: 'application/pdf',
     });
     const result = await driverOnboardingService.uploadDocument(
       'drivingLicense',
-      validFile,
-      { env: { DEV: true } }
+      validFile
     );
 
-    expect(result.isSampleData).toBe(true);
+    expect(apiClient.post).toHaveBeenNthCalledWith(1, '/driver/documents/upload-url', {
+      documentType: 'drivingLicense',
+      fileName: 'dl.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: validFile.size,
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/storage/v1/object/upload/sign/driver-documents/'),
+      expect.objectContaining({
+        method: 'PUT',
+        body: validFile,
+      })
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(2, '/driver/documents/confirm', {
+      documentType: 'drivingLicense',
+      storagePath: 'user-1/drivingLicense-uuid.pdf',
+    });
+    expect(result.isSampleData).toBe(false);
     expect(result.data.status).toBe(KYC_STATUS.PENDING);
-    expect(result.data.status).not.toBe(KYC_STATUS.APPROVED);
-    expect(result.data.fileName).toBe('dl.pdf');
   });
 
   it('locks vehicle service strictly to TWO_WHEELER', async () => {
     await expect(
-      driverVehicleService.saveVehicle(
-        { category: 'MINI_TRUCK_7FT', registrationNumber: 'KA01AB1234' },
-        { env: { DEV: true } }
-      )
-    ).rejects.toThrow(/TWO_WHEELER/i);
+      driverVehicleService.saveVehicle({
+        category: 'MINI_TRUCK_7FT',
+        twoWheelerType: 'MINI_TRUCK_7FT',
+        registrationNumber: 'KA01AB1234',
+      })
+    ).rejects.toThrow(/two-wheeler|TWO_WHEELER/i);
 
-    const saved = await driverVehicleService.saveVehicle(
-      { twoWheelerType: 'SCOOTER', make: 'Honda', model: 'Activa 6G' },
-      { env: { DEV: true } }
+    apiClient.post.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          id: 'veh-1',
+          category: VEHICLE_CATEGORY_TWO_WHEELER,
+          twoWheelerType: 'SCOOTER',
+        },
+      },
+    });
+
+    const saved = await driverVehicleService.saveVehicle({
+      twoWheelerType: 'SCOOTER',
+      make: 'Honda',
+      model: 'Activa 6G',
+    });
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/driver/vehicles',
+      expect.objectContaining({
+        category: VEHICLE_CATEGORY_TWO_WHEELER,
+        twoWheelerType: 'SCOOTER',
+      })
     );
     expect(saved.data.category).toBe(VEHICLE_CATEGORY_TWO_WHEELER);
-    expect(saved.data.twoWheelerType).toBe('SCOOTER');
   });
 
-  it('enforces job workflow transitions, POD requirements, and earnings ledger updates', async () => {
-    const accepted = await driverJobService.acceptJob('offer-blr-901', {
-      env: { DEV: true },
+  it('uploads POD photo and signature binary to signed URLs before posting /pod', async () => {
+    const photoFile = new File(['jpg-bytes'], 'handover.jpg', { type: 'image/jpeg' });
+
+    apiClient.post
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            storagePath: 'drv-1/pod-trip-1-photo-1.jpg',
+            uploadUrl: 'https://storage.example/upload/photo',
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            storagePath: 'drv-1/pod-trip-1-signature-1.png',
+            uploadUrl: 'https://storage.example/upload/sig',
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { id: 'trip-1', status: BOOKING_STATUS.COMPLETED },
+        },
+      });
+
+    const completed = await driverJobService.submitProofOfDelivery('trip-1', {
+      recipientName: 'Priya Deshmukh',
+      handoverReference: 'POD-8841-9910',
+      cashCollectedConfirmed: true,
+      photoFile,
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
     });
-    expect(accepted.data.status).toBe(BOOKING_STATUS.DRIVER_ASSIGNED);
 
-    const active = await driverJobService.getActiveTrip({ env: { DEV: true } });
-    const tripId = active.data.id;
-
-    await expect(
-      driverJobService.transitionTripStatus(
-        tripId,
-        BOOKING_STATUS.COMPLETED,
-        {},
-        { env: { DEV: true } }
-      )
-    ).rejects.toThrow(/not permitted/i);
-
-    await driverJobService.transitionTripStatus(tripId, 'HEADING_TO_PICKUP', {}, { env: { DEV: true } });
-    await driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.DRIVER_ARRIVED_PICKUP, {}, { env: { DEV: true } });
-
-    await expect(
-      driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.LOADING, {}, { env: { DEV: true } })
-    ).rejects.toThrow(/Pickup Code/i);
-
-    await driverJobService.transitionTripStatus(
-      tripId,
-      BOOKING_STATUS.LOADING,
-      { pickupCode: '4821' },
-      { env: { DEV: true } }
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      1,
+      '/driver/trips/trip-1/pod/upload-url',
+      expect.objectContaining({ artifactType: 'PHOTO', mimeType: 'image/jpeg' })
     );
-    await driverJobService.transitionTripStatus(tripId, BOOKING_STATUS.IN_TRANSIT, {}, { env: { DEV: true } });
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      '/driver/trips/trip-1/pod/upload-url',
+      expect.objectContaining({ artifactType: 'SIGNATURE', mimeType: 'image/png' })
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(3, '/driver/trips/trip-1/pod', {
+      recipientName: 'Priya Deshmukh',
+      handoverReference: 'POD-8841-9910',
+      photoName: 'handover.jpg',
+      photoStoragePath: 'drv-1/pod-trip-1-photo-1.jpg',
+      signatureStoragePath: 'drv-1/pod-trip-1-signature-1.png',
+      signatureDataUrl: null,
+      cashCollectedConfirmed: true,
+    });
+    expect(completed.data.status).toBe(BOOKING_STATUS.COMPLETED);
+  });
 
-    await expect(
-      driverJobService.submitProofOfDelivery(
-        tripId,
-        { handoverReference: 'POD-123' },
-        { env: { DEV: true } }
-      )
-    ).rejects.toThrow(/photo or recipient signature/i);
-
-    const completed = await driverJobService.submitProofOfDelivery(
-      tripId,
-      {
-        recipientName: 'Priya Deshmukh',
-        handoverReference: 'POD-8841-9910',
-        cashCollectedConfirmed: true,
-        signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  it('falls back cleanly to POD metadata only when storage returns 503 STORAGE_NOT_CONFIGURED', async () => {
+    const storageError = Object.assign(new Error('Service Unavailable'), {
+      response: {
+        status: 503,
+        data: { errors: [{ code: 'STORAGE_NOT_CONFIGURED' }] },
       },
-      { env: { DEV: true } }
-    );
+    });
+    apiClient.post
+      .mockRejectedValueOnce(storageError)
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { id: 'trip-2', status: BOOKING_STATUS.COMPLETED },
+        },
+      });
+
+    const completed = await driverJobService.submitProofOfDelivery('trip-2', {
+      recipientName: 'Priya Deshmukh',
+      handoverReference: 'POD-9012',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      cashCollectedConfirmed: false,
+    });
 
     expect(completed.data.status).toBe(BOOKING_STATUS.COMPLETED);
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      '/driver/trips/trip-2/pod',
+      expect.objectContaining({
+        signatureStoragePath: null,
+        signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      })
+    );
+  });
 
-    const profileAfter = await driverProfileService.getProfile({ env: { DEV: true } });
-    expect(profileAfter.data.availabilityStatus).toBe(DRIVER_AVAILABILITY.ONLINE);
+  it('publishes device GPS coordinates to /tracking/driver-location and fetches live earnings', async () => {
+    apiClient.post.mockResolvedValueOnce({
+      data: { success: true, data: { id: 'loc-1', bookingId: 'trip-1' } },
+    });
+    await driverTrackingService.reportDriverLocation({
+      bookingId: 'trip-1',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      speedKmph: 24.5,
+      accuracyM: 10,
+    });
+    expect(apiClient.post).toHaveBeenCalledWith('/tracking/driver-location', {
+      bookingId: 'trip-1',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      headingDeg: null,
+      speedKmph: 24.5,
+      accuracyM: 10,
+    });
 
-    const summary = await driverEarningsService.getEarningsSummary({}, { env: { DEV: true } });
-    expect(summary.isSampleData).toBe(true);
-    expect(summary.data.grossTripPayoutsInr).toBeGreaterThan(0);
+    apiClient.get.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { grossTripPayoutsInr: 495, netEarningsInr: 420.75 },
+      },
+    });
+    const summary = await driverEarningsService.getEarningsSummary({ period: 'all' });
+    expect(apiClient.get).toHaveBeenCalledWith('/driver/earnings/summary', {
+      params: { period: 'all' },
+    });
+    expect(summary.isSampleData).toBe(false);
+    expect(summary.data.grossTripPayoutsInr).toBe(495);
+  });
+
+  it('updates availability to ONLINE via live PUT /driver/availability', async () => {
+    apiClient.put.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { id: 'drv-1', availabilityStatus: DRIVER_AVAILABILITY.ONLINE },
+      },
+    });
+
+    const res = await driverProfileService.updateAvailability(DRIVER_AVAILABILITY.ONLINE);
+    expect(apiClient.put).toHaveBeenCalledWith('/driver/availability', {
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+    });
+    expect(res.data.availabilityStatus).toBe(DRIVER_AVAILABILITY.ONLINE);
   });
 });

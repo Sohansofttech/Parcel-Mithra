@@ -2,7 +2,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOOKING_STATUS, DRIVER_AVAILABILITY } from '@/constants/appConstants';
+import {
+  BOOKING_STATUS,
+  DRIVER_AVAILABILITY,
+  KYC_STATUS,
+} from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverActiveTripPage } from '@/modules/driver/DriverActiveTripPage';
 import {
@@ -11,11 +15,8 @@ import {
   getAllowedTransitions,
   getPrimaryNextTransition,
 } from '@/modules/driver/utils/tripStateMachine';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverJobService from '@/services/driver/driverJobService';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
 
 function renderActiveTripRoute() {
   return render(
@@ -43,8 +44,113 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
     'geolocation'
   );
 
+  let profileState;
+  let activeTripState;
+
+  const TRANSITIONS = {
+    [BOOKING_STATUS.DRIVER_ASSIGNED]: [
+      'HEADING_TO_PICKUP',
+      BOOKING_STATUS.DRIVER_ARRIVED_PICKUP,
+      BOOKING_STATUS.CANCELLED_BY_DRIVER,
+    ],
+    HEADING_TO_PICKUP: [
+      BOOKING_STATUS.DRIVER_ARRIVED_PICKUP,
+      BOOKING_STATUS.CANCELLED_BY_DRIVER,
+    ],
+    [BOOKING_STATUS.DRIVER_ARRIVED_PICKUP]: [
+      BOOKING_STATUS.LOADING,
+      BOOKING_STATUS.CANCELLED_BY_DRIVER,
+    ],
+    [BOOKING_STATUS.LOADING]: [BOOKING_STATUS.IN_TRANSIT],
+    [BOOKING_STATUS.IN_TRANSIT]: [BOOKING_STATUS.COMPLETED],
+  };
+
+  function makeTrip(status = BOOKING_STATUS.DRIVER_ASSIGNED) {
+    return {
+      id: 'trip-901',
+      bookingNumber: 'PM-BLR-2026-9012',
+      status,
+      allowedTransitions: TRANSITIONS[status] || [],
+      vehicleCategory: 'TWO_WHEELER',
+      city: 'Bengaluru',
+      goodsDescription: 'Sealed parcel',
+      estimatedWeightKg: 3.5,
+      estimatedDistanceKm: 6.4,
+      estimatedFareInr: 148,
+      driverPayoutInr: 125.8,
+      paymentMethod: 'CASH_ON_DELIVERY',
+      collectCashInr: 148,
+      stageTimestamps: {},
+      stops: [
+        {
+          id: 's1',
+          stopType: 'PICKUP',
+          addressLine: '428, Indiranagar',
+          contactName: 'Asha',
+          contactPhone: '+919800001111',
+        },
+        {
+          id: 's2',
+          stopType: 'DROP',
+          addressLine: '80ft Rd, Koramangala',
+          contactName: 'Priya Deshmukh',
+          contactPhone: '+919800002222',
+        },
+      ],
+    };
+  }
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    profileState = {
+      id: 'drv-1',
+      fullName: 'Karthik Gowda',
+      operatingCity: 'Bengaluru',
+      kycStatus: KYC_STATUS.APPROVED,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      serviceAreas: ['Indiranagar'],
+      serviceRadiusKm: 5,
+    };
+    activeTripState = null;
+
+    vi.spyOn(driverProfileService, 'getProfile').mockImplementation(async () => ({
+      data: { ...profileState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'getActiveTrip').mockImplementation(async () => ({
+      data: activeTripState ? { ...activeTripState } : null,
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'transitionTripStatus').mockImplementation(
+      async (tripId, nextStatus) => {
+        if (nextStatus === BOOKING_STATUS.CANCELLED_BY_DRIVER) {
+          activeTripState = null;
+          profileState.availabilityStatus = DRIVER_AVAILABILITY.ONLINE;
+          return { data: { id: tripId, status: nextStatus }, isSampleData: false };
+        }
+        activeTripState = makeTrip(nextStatus);
+        return { data: { ...activeTripState }, isSampleData: false };
+      }
+    );
+    vi.spyOn(driverJobService, 'submitProofOfDelivery').mockImplementation(
+      async (tripId, podPayload) => {
+        activeTripState = null;
+        profileState.availabilityStatus = DRIVER_AVAILABILITY.ONLINE;
+        return {
+          data: {
+            id: tripId,
+            bookingNumber: 'PM-BLR-2026-9012',
+            status: BOOKING_STATUS.COMPLETED,
+            driverPayoutInr: 125.8,
+            pod: {
+              handoverReference: podPayload.handoverReference,
+              recipientName: podPayload.recipientName,
+            },
+          },
+          isSampleData: false,
+        };
+      }
+    );
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -116,7 +222,8 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
 
   it('steps through all 6 stages, validates POD, and completes delivery', async () => {
     const user = userEvent.setup();
-    await driverJobService.acceptJob('offer-blr-901', { env: { DEV: true } });
+    activeTripState = makeTrip(BOOKING_STATUS.DRIVER_ASSIGNED);
+    profileState.availabilityStatus = DRIVER_AVAILABILITY.ON_TRIP;
 
     renderActiveTripRoute();
 
@@ -124,20 +231,16 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       await screen.findByText(/Active Two-Wheeler Trip/i)
     ).toBeInTheDocument();
 
-    // Verify Google Maps external link exists (no fake embedded map)
     expect(
       screen.getAllByRole('link', { name: /Open in Google Maps/i })
     ).toHaveLength(2);
 
-    // 1. Accepted -> Going to Pickup
     await user.click(
       screen.getByRole('button', { name: /Start Heading to Pickup/i })
     );
-    // 2. Going to Pickup -> Arrived
     await user.click(
       await screen.findByRole('button', { name: /Mark Arrived at Pickup/i })
     );
-    // 3. Arrived -> Picked Up (requires Pickup OTP 4821)
     await user.click(
       await screen.findByRole('button', { name: /Confirm Parcel Picked Up/i })
     );
@@ -151,7 +254,6 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
     await user.click(
       screen.getByRole('button', { name: /Confirm Parcel Picked Up/i })
     );
-    // 4. Picked Up -> In Transit (Cancel Trip must no longer appear)
     await user.click(
       await screen.findByRole('button', { name: /Start Transit to Drop/i })
     );
@@ -163,7 +265,6 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       screen.queryByRole('button', { name: /Cancel Trip/i })
     ).not.toBeInTheDocument();
 
-    // Empty POD submission must fail validation
     await user.click(
       screen.getByRole('button', { name: /Submit POD & Mark Delivered/i })
     );
@@ -171,7 +272,6 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       await screen.findByText(/Enter a handover reference or delivery OTP/i)
     ).toBeInTheDocument();
 
-    // Fill handover reference, draw on signature pad, and confirm COD cash collection
     await user.type(
       screen.getByLabelText(/Delivery Code \(OTP\) \/ Handover Reference/i),
       'POD-9012-7741'
@@ -195,14 +295,13 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       ).toBeInTheDocument();
     });
 
-    expect(getDriverSampleStore({ DEV: true }).profile.availabilityStatus).toBe(
-      DRIVER_AVAILABILITY.ONLINE
-    );
+    expect(profileState.availabilityStatus).toBe(DRIVER_AVAILABILITY.ONLINE);
   });
 
   it('requires reason when cancelling a cancellable trip', async () => {
     const user = userEvent.setup();
-    await driverJobService.acceptJob('offer-blr-901', { env: { DEV: true } });
+    activeTripState = makeTrip(BOOKING_STATUS.DRIVER_ASSIGNED);
+    profileState.availabilityStatus = DRIVER_AVAILABILITY.ON_TRIP;
 
     renderActiveTripRoute();
 

@@ -8,10 +8,8 @@ import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverNotificationsPage } from '@/modules/driver/DriverNotificationsPage';
 import { AvailabilityControlCard } from '@/modules/driver/components/AvailabilityControlCard';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
+import * as driverProfileService from '@/services/driver/driverProfileService';
+import * as driverJobService from '@/services/driver/driverJobService';
 
 function renderDriverRoute(initialEntry = '/driver') {
   return render(
@@ -41,8 +39,85 @@ describe('Driver Portal Phase 2 (Layout, Dashboard, Profile, Alerts)', () => {
     'geolocation'
   );
 
+  let profileState;
+  let notificationsState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    profileState = {
+      id: 'drv-1',
+      fullName: 'Karthik Gowda',
+      email: 'karthik@example.com',
+      phoneE164: '+919845012345',
+      emergencyContact: '+919845099887',
+      operatingCity: 'Bengaluru',
+      preferredLanguage: 'English / Kannada',
+      kycStatus: KYC_STATUS.APPROVED,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      serviceAreas: ['Indiranagar', 'Koramangala'],
+      serviceRadiusKm: 8,
+      ratingAvg: 4.86,
+      completedTripsCount: 28,
+      cashDueInr: 0,
+      cashDueLimitInr: 1500,
+    };
+    notificationsState = [
+      {
+        id: 'n-1',
+        title: 'New Two-Wheeler Delivery Offer nearby',
+        body: 'Pickup in Indiranagar',
+        channel: 'PUSH',
+        isRead: false,
+        createdAt: '2026-12-28T05:00:00Z',
+      },
+      {
+        id: 'n-2',
+        title: 'Weekly Payout Processed',
+        body: 'Settled via NEFT',
+        channel: 'IN_APP',
+        isRead: false,
+        createdAt: '2026-12-27T18:00:00Z',
+      },
+    ];
+
+    vi.spyOn(driverProfileService, 'getProfile').mockImplementation(async () => ({
+      data: { ...profileState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverProfileService, 'updateAvailability').mockImplementation(async (status) => {
+      profileState = { ...profileState, availabilityStatus: status };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverProfileService, 'updateServiceAreas').mockImplementation(async (payload) => {
+      profileState = {
+        ...profileState,
+        serviceAreas: [...payload.serviceAreas],
+        serviceRadiusKm: payload.serviceRadiusKm,
+      };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverProfileService, 'updateProfile').mockImplementation(async (payload) => {
+      profileState = { ...profileState, ...payload };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverProfileService, 'getDriverReviews').mockResolvedValue({
+      data: [],
+      isSampleData: false,
+    });
+    vi.spyOn(driverProfileService, 'getNotifications').mockImplementation(async () => ({
+      data: notificationsState.map((item) => ({ ...item })),
+      isSampleData: false,
+    }));
+    vi.spyOn(driverProfileService, 'markNotificationRead').mockImplementation(async (id) => {
+      notificationsState = notificationsState.map((item) =>
+        item.id === id ? { ...item, isRead: true, readAt: '2026-12-28T06:00:00Z' } : item
+      );
+      return { data: notificationsState.find((i) => i.id === id), isSampleData: false };
+    });
+    vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
+      data: null,
+      isSampleData: false,
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -60,6 +135,7 @@ describe('Driver Portal Phase 2 (Layout, Dashboard, Profile, Alerts)', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (originalOnLine) {
       Object.defineProperty(window.navigator, 'onLine', originalOnLine);
     }
@@ -94,15 +170,15 @@ describe('Driver Portal Phase 2 (Layout, Dashboard, Profile, Alerts)', () => {
     expect(
       screen.getByRole('navigation', { name: /Driver mobile navigation/i })
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Switch portal/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Sign out/i }).length).toBeGreaterThanOrEqual(2);
 
-    // Toggle Online -> Offline
     const goOfflineBtn = screen.getByRole('button', { name: /Go Offline/i });
     await user.click(goOfflineBtn);
     expect(
       await screen.findByRole('button', { name: /Go Online/i })
     ).toBeInTheDocument();
 
-    // Save service area update
     await user.click(screen.getByRole('button', { name: /Jayanagar/i }));
     await user.click(screen.getByRole('button', { name: /10 km/i }));
     await user.click(
@@ -191,9 +267,7 @@ describe('Driver Portal Phase 2 (Layout, Dashboard, Profile, Alerts)', () => {
     expect(
       await screen.findByText(/Driver profile details updated/i)
     ).toBeInTheDocument();
-    expect(getDriverSampleStore({ DEV: true }).profile.phoneE164).toBe(
-      '+919845054321'
-    );
+    expect(profileState.phoneE164).toBe('+919845054321');
   });
 
   it('lists driver alerts and marks unread alerts as read', async () => {

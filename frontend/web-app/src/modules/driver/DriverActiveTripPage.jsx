@@ -45,7 +45,7 @@ function buildGoogleMapsUrl(stop) {
 }
 
 export function DriverActiveTripPage() {
-  const { isOffline, refreshProfile } = useDriverPortal();
+  const { isOffline, refreshProfile, setActiveTripId } = useDriverPortal();
 
   const [trip, setTrip] = useState(null);
   const [completedTrip, setCompletedTrip] = useState(null);
@@ -65,13 +65,15 @@ export function DriverActiveTripPage() {
     setError(null);
     try {
       const response = await driverJobService.getActiveTrip();
-      setTrip(response.data || null);
+      const active = response.data || null;
+      setTrip(active);
+      setActiveTripId?.(active?.id || null);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setActiveTripId]);
 
   useEffect(() => {
     loadActiveTrip();
@@ -98,6 +100,7 @@ export function DriverActiveTripPage() {
         metadata
       );
       setTrip(response.data);
+      setActiveTripId?.(response.data?.id || null);
       if (nextStatus === BOOKING_STATUS.LOADING) {
         setPickupCode('');
       }
@@ -116,6 +119,7 @@ export function DriverActiveTripPage() {
     );
     setCompletedTrip(response.data);
     setTrip(null);
+    setActiveTripId?.(null);
     await refreshProfile();
   };
 
@@ -137,6 +141,7 @@ export function DriverActiveTripPage() {
         { reason: cancelReason.trim() }
       );
       setTrip(null);
+      setActiveTripId?.(null);
       setShowCancelForm(false);
       setCancelReason('');
       await refreshProfile();
@@ -304,11 +309,9 @@ export function DriverActiveTripPage() {
                     placeholder="Enter 4-digit pickup OTP"
                     className="w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tracking-widest text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                   />
-                  {import.meta.env.DEV && trip.pickupOtpHint && (
-                    <span className="text-xs text-slate-600">
-                      Dev preview OTP: <strong className="font-mono">{trip.pickupOtpHint}</strong>
-                    </span>
-                  )}
+                  <span className="text-xs text-slate-600">
+                    Ask the sender for their 4-digit verification OTP (max 5 attempts).
+                  </span>
                 </div>
               </div>
             )}

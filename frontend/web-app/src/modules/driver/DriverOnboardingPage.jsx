@@ -17,6 +17,7 @@ import {
   DriverLoadingState,
 } from '@/modules/driver/components/DriverStateFeedback';
 import {
+  REQUIRE_DOCUMENT_UPLOADS,
   maskBankAccountNumber,
   maskGovernmentId,
   normalizeAlphaNumeric,
@@ -534,10 +535,12 @@ export function DriverOnboardingPage() {
         <section className="space-y-4">
           <div>
             <h3 className="font-display text-base font-bold text-slate-900">
-              4. Compliance Documents
+              4. Compliance Documents {!REQUIRE_DOCUMENT_UPLOADS && '(Optional for now)'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              Uploaded files enter PENDING review. Only backend/admin workflows can mark documents APPROVED.
+              {REQUIRE_DOCUMENT_UPLOADS
+                ? 'Uploaded files enter PENDING review. Only backend/admin workflows can mark documents APPROVED.'
+                : 'File uploads are optional right now so you can submit and test onboarding without Storage configured. You can make them mandatory later via VITE_REQUIRE_DOCUMENT_UPLOADS=true.'}
             </p>
           </div>
 
