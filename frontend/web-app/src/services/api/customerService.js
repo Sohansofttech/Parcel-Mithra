@@ -268,11 +268,25 @@ export const customerService = {
     return { data: data?.data ?? data, isDemo: false };
   },
 
+  async getBookingTracking(id, signal) {
+    if (isCustomerPreviewEnabled()) {
+      return { data: null, isDemo: true, isPreview: true };
+    }
+    const { data } = await apiClient.get(`/customers/bookings/${id}/tracking`, { signal });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
   async cancelBooking(id, reason) {
     assertWritableInPreview();
     const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
       reason: reason?.trim() || null,
     });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async requestDeliveryOtp(id) {
+    assertWritableInPreview();
+    const { data } = await apiClient.post(`/customers/bookings/${id}/delivery-otp`);
     return { data: data?.data ?? data, isDemo: false };
   },
 

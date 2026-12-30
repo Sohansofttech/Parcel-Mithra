@@ -40,6 +40,10 @@ export function AdminProfilePage() {
               </dd>
             </div>
             <div>
+              <dt className="text-xs font-medium text-slate-500">Mobile Phone (OTP Identity)</dt>
+              <dd className="text-slate-900">{user?.phone || '—'}</dd>
+            </div>
+            <div>
               <dt className="text-xs font-medium text-slate-500">Email</dt>
               <dd className="text-slate-900">{user?.email || '—'}</dd>
             </div>
@@ -69,8 +73,8 @@ export function AdminProfilePage() {
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="font-display text-base font-bold text-[#0B1F4B]">Session Controls</h3>
           <p className="mt-1.5 text-sm text-slate-600">
-            Access tokens are validated server-side by Spring Security against Supabase JWKS.
-            Frontend route guards are strictly UX conveniences.
+            Access tokens are validated server-side by Spring Security (Mobile OTP HS256 JWT and
+            Supabase Auth ES256 JWKS). Frontend route guards are strictly UX conveniences.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button

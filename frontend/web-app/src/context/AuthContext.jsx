@@ -10,12 +10,15 @@ import {
   mapSessionUser,
   onAuthStateChange,
   refreshSession as refreshSupabaseSession,
-  requestPasswordReset,
-  signInWithEmail,
   signOutSession,
-  signUpWithEmail,
-  updateUserPassword,
 } from '@/services/auth/authService';
+import {
+  logoutMobileOtpSession,
+  readStoredOtpSession,
+  refreshMobileOtpSession,
+  verifyMobileOtp,
+  writeStoredOtpSession,
+} from '@/services/auth/otpAuthService';
 import {
   DEMO_CUSTOMER_USER,
   isCustomerPreviewDismissed,
@@ -31,10 +34,9 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(
-    authConfig.isConfigured && !(customerPreviewEnabled && !isCustomerPreviewDismissed())
+    !(customerPreviewEnabled && !isCustomerPreviewDismissed())
   );
   const [authError, setAuthError] = useState(null);
-  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   const accessToken = session?.access_token || null;
   const accessTokenRef = useRef(accessToken);
@@ -42,10 +44,18 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     registerAccessTokenGetter(async () => {
-      const currentSession = await getActiveSession();
-      const currentToken = currentSession?.access_token || null;
-      accessTokenRef.current = currentToken;
-      return currentToken;
+      const otpSession = readStoredOtpSession();
+      if (otpSession?.access_token) {
+        accessTokenRef.current = otpSession.access_token;
+        return otpSession.access_token;
+      }
+      if (authConfig.isConfigured) {
+        const currentSession = await getActiveSession();
+        const currentToken = currentSession?.access_token || null;
+        accessTokenRef.current = currentToken;
+        return currentToken;
+      }
+      return accessTokenRef.current || null;
     });
     return () => registerAccessTokenGetter(() => null);
   }, []);
@@ -53,12 +63,19 @@ export function AuthProvider({ children }) {
   const applySession = useCallback(async (nextSession) => {
     accessTokenRef.current = nextSession?.access_token || null;
     setSession(nextSession);
+    if (!nextSession) {
+      setUser(null);
+      return null;
+    }
+    if (nextSession.provider === 'mobile_otp') {
+      setUser(nextSession.user);
+      return nextSession.user;
+    }
     const mapped = mapSessionUser(nextSession);
     if (!mapped || !nextSession?.access_token) {
       setUser(mapped);
       return mapped;
     }
-
     try {
       const { data } = await apiClient.get('/auth/me', {
         headers: { Authorization: `Bearer ${nextSession.access_token}` },
@@ -82,84 +99,75 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!authConfig.isConfigured) {
-      setLoading(false);
-      return undefined;
-    }
-
     let active = true;
 
-    getActiveSession()
-      .then((initialSession) => {
-        if (!active) return;
-        applySession(initialSession);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setAuthError(err.message || 'Unable to restore session.');
-      })
-      .finally(() => {
+    async function restore() {
+      try {
+        const storedOtp = readStoredOtpSession();
+        if (storedOtp?.access_token) {
+          if (active) await applySession(storedOtp);
+          return;
+        }
+        if (authConfig.isConfigured) {
+          const initialSession = await getActiveSession();
+          if (active) await applySession(initialSession);
+        }
+      } catch (err) {
+        if (active) setAuthError(err.message || 'Unable to restore session.');
+      } finally {
         if (active) setLoading(false);
-      });
-
-    const subscription = onAuthStateChange((nextSession, event) => {
-      if (!active) return;
-      applySession(nextSession);
-      setAuthError(null);
-      if (event === 'PASSWORD_RECOVERY') {
-        setPasswordRecovery(true);
-      } else if (event === 'SIGNED_OUT') {
-        setPasswordRecovery(false);
       }
-    });
+    }
+
+    restore();
+
+    const subscription = authConfig.isConfigured
+      ? onAuthStateChange((nextSession) => {
+          if (!active || readStoredOtpSession()) return;
+          applySession(nextSession);
+          setAuthError(null);
+        })
+      : null;
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      subscription?.unsubscribe?.();
     };
   }, [applySession]);
 
-  const signIn = useCallback(async (email, password) => {
-    setAuthError(null);
-    const data = await signInWithEmail({ email, password });
-    return applySession(data.session);
-  }, [applySession]);
-
-  const signUp = useCallback(async ({ fullName, email, password }) => {
-    setAuthError(null);
-    const data = await signUpWithEmail({ fullName, email, password });
-    if (data.session) {
-      applySession(data.session);
-    }
-    return data;
-  }, [applySession]);
-
-  const sendPasswordReset = useCallback(async (email) => {
-    setAuthError(null);
-    return requestPasswordReset(email);
-  }, []);
-
-  const completePasswordReset = useCallback(async (newPassword) => {
-    setAuthError(null);
-    const data = await updateUserPassword(newPassword);
-    setPasswordRecovery(false);
-    return data;
-  }, []);
+  const verifyOtpAndSignIn = useCallback(
+    async ({ phone, otp, challengeId, requestedPortal, fullName }) => {
+      setAuthError(null);
+      const nextSession = await verifyMobileOtp({ phone, otp, challengeId, requestedPortal, fullName });
+      setCustomerPreviewDismissed(true);
+      setPreviewDismissed(true);
+      return applySession(nextSession);
+    },
+    [applySession]
+  );
 
   const refresh = useCallback(async () => {
-    const next = await refreshSupabaseSession();
-    await applySession(next);
-    return next;
+    if (readStoredOtpSession()?.refresh_token) {
+      const refreshed = await refreshMobileOtpSession();
+      await applySession(refreshed);
+      return refreshed;
+    }
+    if (authConfig.isConfigured) {
+      const next = await refreshSupabaseSession();
+      await applySession(next);
+      return next;
+    }
+    return null;
   }, [applySession]);
 
   useEffect(() => {
-    if (!authConfig.isConfigured) {
-      registerTokenRefresher(null);
-      registerUnauthorizedHandler(null);
-      return undefined;
-    }
     registerTokenRefresher(refresh);
-    registerUnauthorizedHandler(() => {
+    registerUnauthorizedHandler((authFailure) => {
+      // Endpoint-level authorization failures and transient backend failures do
+      // not invalidate a successfully hydrated OTP session. The API client only
+      // signals this handler for a rejected bearer token / refresh credential.
+      if (authFailure?.response?.status !== 401) return;
+      writeStoredOtpSession(null);
       accessTokenRef.current = null;
       setSession(null);
       setUser(null);
@@ -174,8 +182,13 @@ export function AuthProvider({ children }) {
     setCustomerPreviewDismissed(true);
     setPreviewDismissed(true);
     try {
-      await signOutSession();
+      if (readStoredOtpSession()) {
+        await logoutMobileOtpSession();
+      } else if (authConfig.isConfigured) {
+        await signOutSession();
+      }
     } finally {
+      writeStoredOtpSession(null);
       await applySession(null);
       setAuthError(null);
     }
@@ -192,15 +205,11 @@ export function AuthProvider({ children }) {
       role: effectiveUser?.role || null,
       isAuthenticated: Boolean((user && accessToken) || isPreviewSession),
       isCustomerPreview: isPreviewSession,
-      isAuthConfigured: authConfig.isConfigured,
+      isAuthConfigured: true,
       loading,
       authError,
-      passwordRecovery,
       setLoading,
-      signIn,
-      signUp,
-      sendPasswordReset,
-      completePasswordReset,
+      verifyOtpAndSignIn,
       refresh,
       refreshSession: refresh,
       signOut,
@@ -213,11 +222,7 @@ export function AuthProvider({ children }) {
       accessToken,
       loading,
       authError,
-      passwordRecovery,
-      signIn,
-      signUp,
-      sendPasswordReset,
-      completePasswordReset,
+      verifyOtpAndSignIn,
       refresh,
       signOut,
     ]

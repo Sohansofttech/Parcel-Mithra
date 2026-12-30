@@ -1,7 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Bell,
-  CreditCard,
 } from 'lucide-react';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
 import { CustomerLayout } from '@/layouts/CustomerLayout/CustomerLayout';
@@ -17,6 +16,8 @@ import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
 import { CustomerBookingPage } from '@/modules/customer/CustomerBookingPage';
 import { CustomerBookingsPage } from '@/modules/customer/CustomerBookingsPage';
+import { CustomerNotificationsPage } from '@/modules/customer/CustomerNotificationsPage';
+import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
 import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
@@ -31,15 +32,22 @@ import { DriverEarningsPage } from '@/modules/driver/DriverEarningsPage';
 import { DriverNotificationsPage } from '@/modules/driver/DriverNotificationsPage';
 import { DriverSupportPage } from '@/modules/driver/DriverSupportPage';
 import { AdminHomePage } from '@/modules/admin/AdminHomePage';
+import { AdminUsersPage } from '@/modules/admin/AdminUsersPage';
 import { AdminCustomersPage } from '@/modules/admin/AdminCustomersPage';
 import { AdminDriversPage } from '@/modules/admin/AdminDriversPage';
+import { AdminLiveTrackingPage } from '@/modules/admin/AdminLiveTrackingPage';
 import { AdminVehiclesPage } from '@/modules/admin/AdminVehiclesPage';
 import { AdminBookingsPage } from '@/modules/admin/AdminBookingsPage';
+import { AdminPaymentsPage } from '@/modules/admin/AdminPaymentsPage';
+import { AdminPricingPage } from '@/modules/admin/AdminPricingPage';
+import { AdminPayoutsPage } from '@/modules/admin/AdminPayoutsPage';
 import { AdminKycPage } from '@/modules/admin/AdminKycPage';
 import { AdminServiceZonesPage } from '@/modules/admin/AdminServiceZonesPage';
 import { AdminVehicleCategoriesPage } from '@/modules/admin/AdminVehicleCategoriesPage';
 import { AdminSupportPage } from '@/modules/admin/AdminSupportPage';
 import { AdminNotificationsPage } from '@/modules/admin/AdminNotificationsPage';
+import { AdminReportsPage } from '@/modules/admin/AdminReportsPage';
+import { AdminAuditLogsPage } from '@/modules/admin/AdminAuditLogsPage';
 import { AdminSettingsPage } from '@/modules/admin/AdminSettingsPage';
 import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
@@ -75,28 +83,8 @@ export function AppRouter() {
           <Route path="book" element={<CustomerBookingPage />} />
           <Route path="bookings" element={<CustomerBookingsPage />} />
           <Route path="tracking" element={<CustomerTrackingPage />} />
-          <Route
-            path="payments"
-            element={
-              <ModulePlaceholderPage
-                icon={CreditCard}
-                title="Payments & Invoices"
-                description="Razorpay/Cashfree checkout, server-side signature verification, and payment history are pending backend payment controller implementation."
-                plannedEndpoint="POST /api/v1/payments/orders (Pending Backend)"
-              />
-            }
-          />
-          <Route
-            path="notifications"
-            element={
-              <ModulePlaceholderPage
-                icon={Bell}
-                title="Notifications"
-                description="Booking, driver assignment, pickup, delivery, and payment alerts are pending backend notification controller implementation."
-                plannedEndpoint="GET /api/v1/notifications (Pending Backend)"
-              />
-            }
-          />
+          <Route path="payments" element={<CustomerPaymentsPage />} />
+          <Route path="notifications" element={<CustomerNotificationsPage />} />
         </Route>
 
         {/* Driver Portal */}
@@ -131,15 +119,22 @@ export function AppRouter() {
         >
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AdminHomePage />} />
+          <Route path="users" element={<AdminUsersPage />} />
           <Route path="customers" element={<AdminCustomersPage />} />
           <Route path="drivers" element={<AdminDriversPage />} />
+          <Route path="live-tracking" element={<AdminLiveTrackingPage />} />
           <Route path="vehicles" element={<AdminVehiclesPage />} />
           <Route path="bookings" element={<AdminBookingsPage />} />
+          <Route path="payments" element={<AdminPaymentsPage />} />
+          <Route path="pricing" element={<AdminPricingPage />} />
+          <Route path="payouts" element={<AdminPayoutsPage />} />
           <Route path="kyc" element={<AdminKycPage />} />
           <Route path="service-zones" element={<AdminServiceZonesPage />} />
           <Route path="vehicle-categories" element={<AdminVehicleCategoriesPage />} />
           <Route path="support" element={<AdminSupportPage />} />
           <Route path="notifications" element={<AdminNotificationsPage />} />
+          <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="audit-logs" element={<AdminAuditLogsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
           <Route path="profile" element={<AdminProfilePage />} />
         </Route>

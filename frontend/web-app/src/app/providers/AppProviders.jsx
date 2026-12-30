@@ -1,10 +1,13 @@
 import { AuthProvider } from '@/context/AuthContext';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
+import { ToastProvider } from '@/components/feedback/ToastProvider';
 
 export function AppProviders({ children }) {
   return (
     <ErrorBoundary>
-      <AuthProvider>{children}</AuthProvider>
+      <ToastProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 }

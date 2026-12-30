@@ -2,9 +2,9 @@ import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { ROLES } from '@/constants/appConstants';
 
 /**
- * Supabase Auth integration boundary.
- * Credentials are read from public VITE_* variables only.
- * Never store or reference Supabase service-role keys in the frontend.
+ * Supabase Auth session boundary (read/refresh/sign-out only).
+ * Email/password login and signup have been removed — Parcel Mithra uses
+ * Mobile Number + OTP authentication via the Java Spring Boot backend.
  */
 export const authConfig = Object.freeze({
   supabaseUrl: import.meta.env.VITE_SUPABASE_URL || '',
@@ -41,8 +41,8 @@ export function mapSessionUser(session) {
   return {
     id: session.user.id,
     email: session.user.email || '',
-    fullName: session.user.user_metadata?.full_name || session.user.email || 'User',
-    emailVerified: Boolean(session.user.email_confirmed_at),
+    phone: session.user.phone || '',
+    fullName: session.user.user_metadata?.full_name || session.user.phone || 'User',
     role: extractRoleFromSession(session),
   };
 }
@@ -62,54 +62,6 @@ export function onAuthStateChange(callback) {
   return { unsubscribe: () => data.subscription.unsubscribe() };
 }
 
-export async function signInWithEmail({ email, password }) {
-  const client = requireClient();
-  const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error) throw new Error(error.message || 'Unable to sign in with the provided credentials.');
-  return data;
-}
-
-export function getAuthRedirectBase() {
-  const configured = String(import.meta.env.VITE_AUTH_REDIRECT_URL || '').trim().replace(/\/+$/, '');
-  if (configured) return configured;
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin;
-  }
-  return 'http://localhost:5173';
-}
-
-export async function signUpWithEmail({ fullName, email, password }) {
-  const client = requireClient();
-  const redirectBase = getAuthRedirectBase();
-  // Never pass a privileged role from client signup. Server-side trigger/process assigns CUSTOMER.
-  const { data, error } = await client.auth.signUp({
-    email,
-    password,
-    options: {
-      data: { full_name: fullName },
-      emailRedirectTo: `${redirectBase}/auth/callback`,
-    },
-  });
-  if (error) throw new Error(error.message || 'Unable to create your account.');
-  return data;
-}
-
-export async function requestPasswordReset(email) {
-  const client = requireClient();
-  const redirectBase = getAuthRedirectBase();
-  const { error } = await client.auth.resetPasswordForEmail(email, {
-    redirectTo: `${redirectBase}/auth/login`,
-  });
-  if (error) throw new Error(error.message || 'Unable to send password reset email.');
-}
-
-export async function updateUserPassword(newPassword) {
-  const client = requireClient();
-  const { data, error } = await client.auth.updateUser({ password: newPassword });
-  if (error) throw new Error(error.message || 'Unable to update password.');
-  return data;
-}
-
 export async function signOutSession() {
   if (!supabase) return;
   const { error } = await supabase.auth.signOut();
@@ -124,18 +76,6 @@ export async function refreshSession() {
 }
 
 export const authService = {
-  async signIn(email, password) {
-    return signInWithEmail({ email, password });
-  },
-
-  async signUp({ fullName, email, password }) {
-    const data = await signUpWithEmail({ fullName, email, password });
-    return {
-      ...data,
-      emailConfirmationRequired: Boolean(data.user && !data.session),
-    };
-  },
-
   async signOut() {
     return signOutSession();
   },

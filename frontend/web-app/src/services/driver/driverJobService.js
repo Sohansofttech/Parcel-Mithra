@@ -403,6 +403,14 @@ export async function submitProofOfDelivery(
   });
 }
 
+export async function verifyDeliveryOtp(tripId, otp, options = {}) {
+  return runDriverService({
+    env: options.env,
+    liveRequest: () => apiClient.post(`/driver/trips/${tripId}/verify-delivery-otp`, { otp }),
+    sampleResolver: () => ({ bookingId: tripId, verified: true, verifiedAt: new Date().toISOString() }),
+  });
+}
+
 export async function getTripHistory(params = {}, options = {}) {
   return runDriverService({
     env: options.env,

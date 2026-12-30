@@ -3,7 +3,9 @@ package com.logistics.platform.driver.service;
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService;
 import com.logistics.platform.driver.dto.DocumentUploadUrlResponse;
+import com.logistics.platform.notification.service.CustomerNotificationService;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverDocumentSpec;
 import com.logistics.platform.driver.dto.DriverOfferStopDto;
@@ -64,22 +66,40 @@ public class PostgresDriverTripService implements DriverTripService {
 
     private final JdbcTemplate jdbc;
     private final StorageSignedUrlService storageSignedUrlService;
+    private final DeliveryCompletionOtpService deliveryOtpService;
 
     public PostgresDriverTripService(DataSource dataSource) {
-        this(new JdbcTemplate(dataSource), null);
+        this(new JdbcTemplate(dataSource), null, null);
     }
 
     public PostgresDriverTripService(DataSource dataSource, StorageSignedUrlService storageSignedUrlService) {
-        this(new JdbcTemplate(dataSource), storageSignedUrlService);
+        this(new JdbcTemplate(dataSource), storageSignedUrlService, null);
+    }
+
+    public PostgresDriverTripService(
+            DataSource dataSource,
+            StorageSignedUrlService storageSignedUrlService,
+            DeliveryCompletionOtpService deliveryOtpService
+    ) {
+        this(new JdbcTemplate(dataSource), storageSignedUrlService, deliveryOtpService);
     }
 
     public PostgresDriverTripService(JdbcTemplate jdbc) {
-        this(jdbc, null);
+        this(jdbc, null, null);
     }
 
     public PostgresDriverTripService(JdbcTemplate jdbc, StorageSignedUrlService storageSignedUrlService) {
+        this(jdbc, storageSignedUrlService, null);
+    }
+
+    public PostgresDriverTripService(
+            JdbcTemplate jdbc,
+            StorageSignedUrlService storageSignedUrlService,
+            DeliveryCompletionOtpService deliveryOtpService
+    ) {
         this.jdbc = jdbc;
         this.storageSignedUrlService = storageSignedUrlService;
+        this.deliveryOtpService = deliveryOtpService;
     }
 
     @Override
@@ -225,7 +245,65 @@ public class PostgresDriverTripService implements DriverTripService {
             insertTrackingEvent(tripId, driverId, targetStatus, "Trip transitioned to " + targetStatus, request.latitude(), request.longitude());
         }
 
+        notifyCustomerForTripStage(tripId, targetStatus, trimToNull(request.reason()));
+
         return loadTripByIdForDriver(tripId, driverId);
+    }
+
+    private void notifyCustomerForTripStage(UUID bookingId, String targetStatus, String reason) {
+        List<UUID> customerUserIds = jdbc.query(
+                "SELECT cp.user_id FROM public.bookings b " +
+                        "JOIN public.customer_profiles cp ON cp.id = b.customer_id WHERE b.id = ?",
+                (rs, i) -> rs.getObject(1, UUID.class),
+                bookingId
+        );
+        if (customerUserIds.isEmpty() || customerUserIds.getFirst() == null) {
+            return;
+        }
+        UUID customerUserId = customerUserIds.getFirst();
+        switch (targetStatus) {
+            case TripStateMachine.HEADING_TO_PICKUP -> CustomerNotificationService.insertInApp(
+                    jdbc, customerUserId, bookingId, "BOOKING",
+                    "Partner Approaching Pickup",
+                    "Your delivery partner is heading to the pickup location."
+            );
+            case "DRIVER_ARRIVED_PICKUP" -> CustomerNotificationService.insertInApp(
+                    jdbc, customerUserId, bookingId, "BOOKING",
+                    "Partner Arrived at Pickup",
+                    "Your delivery partner has arrived at the pickup location. Share the Pickup OTP."
+            );
+            case "LOADING" -> CustomerNotificationService.insertInApp(
+                    jdbc, customerUserId, bookingId, "BOOKING",
+                    "Pickup Completed",
+                    "Your parcel has been picked up and verified by the delivery partner."
+            );
+            case "IN_TRANSIT" -> CustomerNotificationService.insertInApp(
+                    jdbc, customerUserId, bookingId, "BOOKING",
+                    "Delivery Started",
+                    "Your parcel is now in transit. Track live progress in the Live Tracking screen."
+            );
+            case "ARRIVED_DROP" -> CustomerNotificationService.insertInApp(
+                    jdbc, customerUserId, bookingId, "BOOKING",
+                    "Partner Arrived at Drop-off",
+                    "Your delivery partner has reached the delivery location. Share your drop-off OTP if requested."
+            );
+            case "CANCELLED_BY_DRIVER" -> {
+                String msg = reason != null ? " Reason: " + reason : "";
+                CustomerNotificationService.insertInApp(
+                        jdbc, customerUserId, bookingId, "BOOKING",
+                        "Delivery Cancelled by Partner",
+                        "Your assigned partner cancelled this trip." + msg
+                );
+                CustomerNotificationService.notifySuperAdmins(
+                        jdbc, bookingId, "BOOKING",
+                        "Agent Cancelled Active Trip",
+                        "Booking " + bookingId + " was cancelled by the driver." + msg
+                );
+            }
+            default -> {
+                // No customer alert needed for internal transitions
+            }
+        }
     }
 
     @Override
@@ -349,6 +427,14 @@ public class PostgresDriverTripService implements DriverTripService {
                     HttpStatus.CONFLICT,
                     "INVALID_TRIP_TRANSITION",
                     "Proof of Delivery can only be submitted when trip is IN_TRANSIT or ARRIVED_DROP (current: " + booking.status() + ")."
+            );
+        }
+
+        if (deliveryOtpService != null && deliveryOtpService.requiresDeliveryOtpVerification(tripId)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "DELIVERY_OTP_REQUIRED",
+                    "Verify the customer's 6-digit Delivery Completion OTP before completing delivery."
             );
         }
 
@@ -477,6 +563,29 @@ public class PostgresDriverTripService implements DriverTripService {
                     driver.driverId()
             );
         }
+
+        List<UUID> customerUserIds = jdbc.query(
+                "SELECT cp.user_id FROM public.bookings b " +
+                        "JOIN public.customer_profiles cp ON cp.id = b.customer_id " +
+                        "WHERE b.id = ?",
+                (rs, i) -> rs.getObject(1, UUID.class),
+                tripId
+        );
+        if (!customerUserIds.isEmpty() && customerUserIds.getFirst() != null) {
+            jdbc.update(
+                    "INSERT INTO public.notifications (recipient_id, booking_id, channel, category, title, body) " +
+                            "VALUES (?, ?, 'IN_APP', 'BOOKING', ?, ?)",
+                    customerUserIds.getFirst(),
+                    tripId,
+                    "Delivery Completed — " + header.bookingNumber(),
+                    "Your booking " + header.bookingNumber() + " has been delivered (Ref: " + handoverRef + ")."
+            );
+        }
+        CustomerNotificationService.notifySuperAdmins(
+                jdbc, tripId, "BOOKING",
+                "Delivery Completed — " + header.bookingNumber(),
+                "Booking " + header.bookingNumber() + " has been marked COMPLETED (Ref: " + handoverRef + ")."
+        );
 
         return loadHistoryItemById(tripId, driver.driverId());
     }

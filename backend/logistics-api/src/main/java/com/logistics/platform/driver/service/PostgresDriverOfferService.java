@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.dispatch.service.DispatchService;
 import com.logistics.platform.driver.dto.DeclineOfferRequest;
+import com.logistics.platform.notification.service.CustomerNotificationService;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverOfferDto;
 import com.logistics.platform.driver.dto.DriverOfferStopDto;
@@ -61,15 +63,25 @@ public class PostgresDriverOfferService implements DriverOfferService {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+    private final DispatchService dispatchService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public PostgresDriverOfferService(DataSource dataSource, ObjectMapper objectMapper) {
-        this(new JdbcTemplate(dataSource), objectMapper);
+        this(new JdbcTemplate(dataSource), objectMapper, null);
+    }
+
+    public PostgresDriverOfferService(DataSource dataSource, ObjectMapper objectMapper, DispatchService dispatchService) {
+        this(new JdbcTemplate(dataSource), objectMapper, dispatchService);
     }
 
     public PostgresDriverOfferService(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        this(jdbc, objectMapper, null);
+    }
+
+    public PostgresDriverOfferService(JdbcTemplate jdbc, ObjectMapper objectMapper, DispatchService dispatchService) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
+        this.dispatchService = dispatchService;
     }
 
     @Override
@@ -232,6 +244,11 @@ public class PostgresDriverOfferService implements DriverOfferService {
 
         if (booking.customerUserId() != null) {
             String bookingRef = booking.bookingNumber() != null ? booking.bookingNumber() : booking.id().toString();
+            CustomerNotificationService.insertInApp(
+                    jdbc, booking.customerUserId(), booking.id(), "BOOKING",
+                    "Delivery Partner Assigned — " + bookingRef,
+                    "A verified delivery partner has accepted your booking " + bookingRef + " and is preparing for pickup."
+            );
             jdbc.update(
                     "INSERT INTO public.notifications (" +
                             "recipient_id, booking_id, channel, category, title, body, metadata" +
@@ -293,6 +310,14 @@ public class PostgresDriverOfferService implements DriverOfferService {
                 )),
                 authenticatedUserId
         );
+
+        if (dispatchService != null) {
+            try {
+                dispatchService.dispatchBooking(assignment.bookingId());
+            } catch (Exception ignored) {
+                // Next scheduled retry will handle dispatch without failing the decline transaction
+            }
+        }
 
         return getOffer(authenticatedUserId, jobId);
     }

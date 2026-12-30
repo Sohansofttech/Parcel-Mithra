@@ -38,7 +38,9 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
         boolean bearerHeaderPresent = authorization != null
                 && authorization.regionMatches(true, 0, "Bearer ", 0, 7)
                 && authorization.length() > 7;
-        log.warn("Authentication rejected: bearerHeaderPresent={}, exceptionType={}, category={}",
+        log.warn("Authentication rejected: method={}, path={}, bearerHeaderPresent={}, exceptionType={}, category={}",
+                request.getMethod(),
+                request.getRequestURI(),
                 bearerHeaderPresent,
                 authException.getClass().getSimpleName(),
                 classifyFailure(authException, bearerHeaderPresent));

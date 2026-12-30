@@ -2,6 +2,9 @@ package com.logistics.platform.driver.controller;
 
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.ApiResponse;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService.DeliveryOtpVerifyResult;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService.VerifyDeliveryOtpRequest;
 import com.logistics.platform.driver.dto.DocumentUploadUrlResponse;
 import com.logistics.platform.driver.dto.DriverActiveTripDto;
 import com.logistics.platform.driver.dto.DriverTripHistoryItemDto;
@@ -36,10 +39,16 @@ import java.util.UUID;
 public class DriverTripController {
 
     private final DriverTripService driverTripService;
+    private final DeliveryCompletionOtpService deliveryOtpService;
     private final CurrentUserService currentUserService;
 
-    public DriverTripController(DriverTripService driverTripService, CurrentUserService currentUserService) {
+    public DriverTripController(
+            DriverTripService driverTripService,
+            DeliveryCompletionOtpService deliveryOtpService,
+            CurrentUserService currentUserService
+    ) {
         this.driverTripService = driverTripService;
+        this.deliveryOtpService = deliveryOtpService;
         this.currentUserService = currentUserService;
     }
 
@@ -73,6 +82,19 @@ public class DriverTripController {
         return ResponseEntity.ok(ApiResponse.ok(
                 driverTripService.createPodUploadUrl(currentUserService.requireUserId(), tripId, request),
                 "POD signed upload URL created",
+                correlationId()
+        ));
+    }
+
+    @PostMapping("/{tripId}/verify-delivery-otp")
+    @Operation(summary = "Verify the customer's 6-digit drop-off Delivery Completion OTP before final handover")
+    public ResponseEntity<ApiResponse<DeliveryOtpVerifyResult>> verifyDeliveryOtp(
+            @PathVariable UUID tripId,
+            @RequestBody VerifyDeliveryOtpRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                deliveryOtpService.verifyForDriver(tripId, currentUserService.requireUserId(), request != null ? request.otp() : null),
+                "Delivery completion OTP verified",
                 correlationId()
         ));
     }

@@ -1,6 +1,8 @@
 package com.logistics.platform.driver.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService;
+import com.logistics.platform.dispatch.service.DispatchService;
 import com.logistics.platform.driver.service.DriverEarningsService;
 import com.logistics.platform.driver.service.DriverNotificationService;
 import com.logistics.platform.driver.service.DriverOfferService;
@@ -68,12 +70,13 @@ public class DriverServiceConfig {
     @Bean
     public DriverOfferService driverOfferService(
             ObjectProvider<DataSource> dataSourceProvider,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ObjectProvider<DispatchService> dispatchServiceProvider
     ) {
         DataSource dataSource = dataSourceProvider.getIfAvailable();
         if (dataSource != null) {
             log.info("DriverOfferService configured with PostgresDriverOfferService (DataSource bean detected).");
-            return new PostgresDriverOfferService(dataSource, objectMapper);
+            return new PostgresDriverOfferService(dataSource, objectMapper, dispatchServiceProvider.getIfAvailable());
         }
         log.info("DriverOfferService configured with UnconfiguredDriverOfferService (no DataSource bean configured).");
         return new UnconfiguredDriverOfferService();
@@ -82,12 +85,13 @@ public class DriverServiceConfig {
     @Bean
     public DriverTripService driverTripService(
             ObjectProvider<DataSource> dataSourceProvider,
-            StorageSignedUrlService storageSignedUrlService
+            StorageSignedUrlService storageSignedUrlService,
+            ObjectProvider<DeliveryCompletionOtpService> deliveryOtpServiceProvider
     ) {
         DataSource dataSource = dataSourceProvider.getIfAvailable();
         if (dataSource != null) {
             log.info("DriverTripService configured with PostgresDriverTripService (DataSource bean detected).");
-            return new PostgresDriverTripService(dataSource, storageSignedUrlService);
+            return new PostgresDriverTripService(dataSource, storageSignedUrlService, deliveryOtpServiceProvider.getIfAvailable());
         }
         log.info("DriverTripService configured with UnconfiguredDriverTripService (no DataSource bean configured).");
         return new UnconfiguredDriverTripService();

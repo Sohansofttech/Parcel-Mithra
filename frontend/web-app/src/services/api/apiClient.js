@@ -55,17 +55,33 @@ function getProductionApiConfig(value) {
   return { baseURL: value.replace(/\/+$/, ''), error: null };
 }
 
+function normalizeDevBaseUrl(value) {
+  const cleaned = String(value || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return 'http://localhost:8080/api/v1';
+  if (/\/api\/v1\/api\/v1(\/|$)/i.test(cleaned)) {
+    return cleaned.replace(/\/api\/v1\/api\/v1/i, '/api/v1');
+  }
+  return cleaned.endsWith('/api/v1') ? cleaned : `${cleaned}/api/v1`;
+}
+
 const productionApiConfig = isProductionBuild
   ? getProductionApiConfig(configuredBaseURL)
   : null;
 const baseURL = isProductionBuild
   ? productionApiConfig.baseURL
-  : configuredBaseURL || 'http://localhost:8080/api/v1';
+  : normalizeDevBaseUrl(configuredBaseURL);
 
 let accessTokenGetter = () => null;
 let tokenRefresher = null;
 let inFlightRefresh = null;
 let unauthorizedHandler = null;
+
+/** A failed refresh is only an authentication failure when the backend rejects the
+ * refresh credential itself. Network/5xx failures must leave the user's session
+ * available so an individual dashboard section can show an error and be retried. */
+export function isInvalidRefreshSession(error) {
+  return error?.response?.status === 401;
+}
 
 export function registerAccessTokenGetter(fn) {
   accessTokenGetter = typeof fn === 'function' ? fn : () => null;
@@ -77,6 +93,25 @@ export function registerTokenRefresher(fn) {
 
 export function registerUnauthorizedHandler(fn) {
   unauthorizedHandler = typeof fn === 'function' ? fn : null;
+}
+
+function getHeaderValue(headers, name) {
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') {
+    return headers.get(name);
+  }
+  const lower = name.toLowerCase();
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
+  return key ? headers[key] : undefined;
+}
+
+function setHeaderValue(headers, name, value) {
+  if (!headers) return;
+  if (typeof headers.set === 'function') {
+    headers.set(name, value);
+    return;
+  }
+  headers[name] = value;
 }
 
 const apiClient = axios.create({
@@ -96,11 +131,13 @@ apiClient.interceptors.request.use(async (config) => {
     return Promise.reject(error);
   }
 
-  if (!config.skipAuth) {
+  const preserveRetryAuthHeader =
+    Boolean(config._retry) && Boolean(getHeaderValue(config.headers, 'Authorization'));
+  if (!config.skipAuth && !preserveRetryAuthHeader) {
     const token = await accessTokenGetter();
     if (token) {
       // Axios v1 uses AxiosHeaders; set preserves the other configured headers.
-      config.headers.set('Authorization', `Bearer ${token}`);
+      setHeaderValue(config.headers, 'Authorization', `Bearer ${token}`);
     }
   }
   delete config.skipAuth;
@@ -112,7 +149,7 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
     const status = error.response?.status;
-    const hadToken = Boolean(originalRequest?.headers?.Authorization);
+    const hadToken = Boolean(getHeaderValue(originalRequest?.headers, 'Authorization'));
     const requestUrl = originalRequest?.url || '';
 
     if (
@@ -132,19 +169,39 @@ apiClient.interceptors.response.use(
         const refreshedSession = await inFlightRefresh;
         const nextToken = refreshedSession?.access_token || (await accessTokenGetter());
         if (nextToken) {
-          originalRequest.headers.Authorization = `Bearer ${nextToken}`;
+          setHeaderValue(originalRequest.headers, 'Authorization', `Bearer ${nextToken}`);
           return apiClient(originalRequest);
         }
-      } catch (_refreshError) {
-        if (unauthorizedHandler && !requestUrl.includes('/auth/me')) {
-          unauthorizedHandler();
+      } catch (refreshError) {
+        if (unauthorizedHandler && !requestUrl.includes('/auth/me') && isInvalidRefreshSession(refreshError)) {
+          unauthorizedHandler(refreshError);
         }
         return Promise.reject(error);
       }
+      if (unauthorizedHandler && !requestUrl.includes('/auth/me')) {
+        // A refresh implementation may return null when the persisted refresh
+        // credential is absent. That is a genuinely unusable session.
+        unauthorizedHandler({ code: 'SESSION_REFRESH_EMPTY', response: { status: 401 } });
+      }
+      return Promise.reject(error);
     }
 
-    if (status === 401 && unauthorizedHandler && !requestUrl.includes('/auth/me')) {
-      unauthorizedHandler();
+    // A 401 response without a bearer header says nothing about the stored
+    // session. This can happen during provider/interceptor startup or on a
+    // deliberately unauthenticated request; never erase a valid session then.
+    // A retried resource request can still be rejected because of an endpoint,
+    // role, or backend JWT configuration problem even after the refresh
+    // credential was accepted. Let that module surface its own 401; only a
+    // refresh request that rejects the refresh credential may terminate the
+    // persisted session (handled in the refresh catch above).
+    if (
+      status === 401 &&
+      hadToken &&
+      !originalRequest?._retry &&
+      unauthorizedHandler &&
+      !requestUrl.includes('/auth/me')
+    ) {
+      unauthorizedHandler(error);
     }
 
     return Promise.reject(error);

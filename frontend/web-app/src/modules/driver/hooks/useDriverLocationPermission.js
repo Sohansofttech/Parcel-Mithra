@@ -13,6 +13,7 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
   );
   const [isRequesting, setIsRequesting] = useState(false);
   const [lastLocationAt, setLastLocationAt] = useState(null);
+  const [latestCoords, setLatestCoords] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -68,10 +69,21 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
 
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        () => {
+        (position) => {
           setIsRequesting(false);
           setPermissionState('granted');
           setLastLocationAt(new Date().toISOString());
+          if (position?.coords && typeof position.coords.latitude === 'number' && typeof position.coords.longitude === 'number') {
+            setLatestCoords({
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              headingDeg: typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) ? position.coords.heading : null,
+              speedKmph: typeof position.coords.speed === 'number' && Number.isFinite(position.coords.speed) && position.coords.speed >= 0
+                ? Math.round(position.coords.speed * 3.6 * 100) / 100
+                : null,
+              accuracyM: typeof position.coords.accuracy === 'number' && Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
+            });
+          }
           resolve('granted');
         },
         (geoError) => {
@@ -111,8 +123,19 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
     }
 
     const watchId = navigator.geolocation.watchPosition(
-      () => {
+      (position) => {
         setLastLocationAt(new Date().toISOString());
+        if (position?.coords && typeof position.coords.latitude === 'number' && typeof position.coords.longitude === 'number') {
+          setLatestCoords({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            headingDeg: typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading) ? position.coords.heading : null,
+            speedKmph: typeof position.coords.speed === 'number' && Number.isFinite(position.coords.speed) && position.coords.speed >= 0
+              ? Math.round(position.coords.speed * 3.6 * 100) / 100
+              : null,
+            accuracyM: typeof position.coords.accuracy === 'number' && Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
+          });
+        }
         setError(null);
       },
       (geoError) => {
@@ -135,6 +158,7 @@ export function useDriverLocationPermission({ trackLive = false } = {}) {
     isSupported: supported,
     isRequesting,
     lastLocationAt,
+    latestCoords,
     error,
     requestPermission,
   };
