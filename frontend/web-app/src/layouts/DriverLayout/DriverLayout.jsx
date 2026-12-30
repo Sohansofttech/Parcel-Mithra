@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useContext } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bike,
@@ -6,13 +7,16 @@ import {
   FileCheck2,
   Home,
   LifeBuoy,
+  LogOut,
   Navigation,
   User,
   Wallet,
 } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
+import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { DRIVER_AVAILABILITY, DRIVER_ROUTES, ROUTES } from '@/constants/appConstants';
+import { AuthContext } from '@/context/AuthContext';
 import {
   DriverPortalProvider,
   useDriverPortal,
@@ -53,6 +57,10 @@ const MOBILE_SECONDARY_ITEMS = [
 ];
 
 function DriverShellContent() {
+  const navigate = useNavigate();
+  const auth = useContext(AuthContext);
+  const signOut = auth?.signOut;
+  const user = auth?.user;
   const {
     profile,
     availabilityStatus,
@@ -63,6 +71,17 @@ function DriverShellContent() {
     requestLocationPermission,
   } = useDriverPortal();
 
+  const handleSignOut = async () => {
+    try {
+      if (typeof signOut === 'function') {
+        await signOut();
+      }
+      navigate(ROUTES.LOGIN, { replace: true });
+    } catch {
+      navigate(ROUTES.LOGIN, { replace: true });
+    }
+  };
+
   const isTrackingActive =
     availabilityStatus !== DRIVER_AVAILABILITY.OFFLINE &&
     locationPermission === 'granted';
@@ -72,7 +91,7 @@ function DriverShellContent() {
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white text-slate-800 lg:flex">
         <div className="px-5 py-4">
-          <Link to={ROUTES.HOME} className="inline-flex">
+          <Link to={DRIVER_ROUTES.dashboard} className="inline-flex">
             <BrandMark tone="dark" />
           </Link>
           <div className="mt-4 flex items-center gap-2">
@@ -106,12 +125,21 @@ function DriverShellContent() {
         </nav>
 
         <div className="space-y-2 border-t border-slate-200 px-5 py-4 text-xs text-slate-500">
-          <Link
-            to={ROUTES.HOME}
-            className="block font-medium text-brand-900 hover:underline"
-          >
-            ← Switch portal
-          </Link>
+          {(user?.email || profile?.email) && (
+            <p className="truncate font-medium text-slate-700" title={user?.email || profile?.email}>
+              {user?.email || profile?.email}
+            </p>
+          )}
+          <div className="flex items-center justify-start">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 font-semibold text-rose-700 hover:underline"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          </div>
           <p className="text-[11px] opacity-80">
             PARCEL MITHRA · {profile?.operatingCity || 'Bengaluru'}, India
           </p>
@@ -124,7 +152,7 @@ function DriverShellContent() {
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
           <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:py-4">
             <div className="flex min-w-0 items-center gap-3">
-              <Link to={ROUTES.HOME} className="inline-flex lg:hidden">
+              <Link to={DRIVER_ROUTES.dashboard} className="inline-flex lg:hidden">
                 <BrandMark size="sm" showWordmark={false} />
               </Link>
               <div className="min-w-0">
@@ -139,6 +167,17 @@ function DriverShellContent() {
 
             <div className="flex items-center gap-2">
               <AvailabilityStatusBadge status={availabilityStatus} />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+                className="border-rose-200 text-rose-700 hover:bg-rose-50 lg:hidden"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign out</span>
+              </Button>
               <Link
                 to={DRIVER_ROUTES.notifications}
                 aria-label="Driver alerts"

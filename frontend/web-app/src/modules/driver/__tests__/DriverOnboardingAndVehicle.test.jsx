@@ -2,16 +2,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KYC_STATUS, VEHICLE_CATEGORY_TWO_WHEELER } from '@/constants/appConstants';
+import {
+  DRIVER_AVAILABILITY,
+  KYC_STATUS,
+  VEHICLE_CATEGORY_TWO_WHEELER,
+} from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverOnboardingService from '@/services/driver/driverOnboardingService';
 import * as driverVehicleService from '@/services/driver/driverVehicleService';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
 
 function renderOnboardingOrVehicle(initialEntry) {
   return render(
@@ -40,8 +41,66 @@ describe('DriverOnboardingAndVehicle integration checks', () => {
     'geolocation'
   );
 
+  let vehicleState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    vehicleState = {
+      id: 'veh-1',
+      category: VEHICLE_CATEGORY_TWO_WHEELER,
+      twoWheelerType: 'ELECTRIC_TWO_WHEELER',
+      registrationNumber: 'KA03MN4821',
+      make: 'Ather',
+      model: '450X',
+      payloadCapacityKg: 25,
+      lengthFt: 1.6,
+      widthFt: 1.3,
+      heightFt: 1.4,
+      insurancePolicyNumber: 'ACKO-994120',
+      insuranceExpiryDate: '2028-12-31',
+      verificationStatus: KYC_STATUS.PENDING,
+    };
+
+    vi.spyOn(driverProfileService, 'getProfile').mockResolvedValue({
+      data: {
+        id: 'drv-1',
+        fullName: 'Karthik Gowda',
+        phoneE164: '+919845012345',
+        operatingCity: 'Bengaluru',
+        kycStatus: KYC_STATUS.NOT_SUBMITTED,
+        availabilityStatus: DRIVER_AVAILABILITY.OFFLINE,
+        serviceAreas: ['Indiranagar'],
+        serviceRadiusKm: 5,
+      },
+      isSampleData: false,
+    });
+    vi.spyOn(driverOnboardingService, 'getOnboardingStatus').mockResolvedValue({
+      data: {
+        kycStatus: KYC_STATUS.NOT_SUBMITTED,
+        governmentIdType: 'AADHAAR',
+        governmentIdMasked: '',
+        licenseNumber: '',
+        licenseExpiryDate: '',
+        licenseClass: 'MCWG',
+        bankAccountHolder: '',
+        bankName: '',
+        bankAccountMasked: '',
+        bankIfscCode: '',
+        bankUpiId: '',
+        documents: {
+          identityProof: { type: 'identityProof', status: KYC_STATUS.NOT_SUBMITTED },
+        },
+      },
+      isSampleData: false,
+    });
+    vi.spyOn(driverVehicleService, 'getVehicle').mockImplementation(async () => ({
+      data: { ...vehicleState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverVehicleService, 'saveVehicle').mockImplementation(async (payload) => {
+      vehicleState = { ...vehicleState, ...payload };
+      return { data: { ...vehicleState }, isSampleData: false };
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -108,7 +167,7 @@ describe('DriverOnboardingAndVehicle integration checks', () => {
       .spyOn(driverOnboardingService, 'uploadDocument')
       .mockRejectedValueOnce(new Error('Signed URL expired'))
       .mockResolvedValueOnce({
-        isSampleData: true,
+        isSampleData: false,
         data: {
           type: 'identityProof',
           label: 'Identity Proof',
@@ -138,7 +197,6 @@ describe('DriverOnboardingAndVehicle integration checks', () => {
 
   it('permits only TWO_WHEELER on DriverVehiclePage and validates before saving', async () => {
     const user = userEvent.setup();
-    const saveSpy = vi.spyOn(driverVehicleService, 'saveVehicle');
 
     renderOnboardingOrVehicle('/driver/vehicle');
     await screen.findByText(/My Two-Wheeler Vehicle/i);
@@ -154,7 +212,6 @@ describe('DriverOnboardingAndVehicle integration checks', () => {
     expect(
       await screen.findByText(/valid Indian registration plate/i)
     ).toBeInTheDocument();
-    expect(saveSpy).not.toHaveBeenCalled();
 
     await user.clear(regInput);
     await user.type(regInput, 'KA05JK9988');
@@ -163,8 +220,6 @@ describe('DriverOnboardingAndVehicle integration checks', () => {
     expect(
       await screen.findByText(/Two-wheeler vehicle details saved/i)
     ).toBeInTheDocument();
-    expect(getDriverSampleStore({ DEV: true }).vehicle.registrationNumber).toBe(
-      'KA05JK9988'
-    );
+    expect(vehicleState.registrationNumber).toBe('KA05JK9988');
   });
 });

@@ -9,6 +9,7 @@ import {
   validateFutureDate,
   validateGovernmentId,
   validateIndianPhone,
+  validateOnboardingForm,
   validateTwoWheelerPayloadKg,
   validateVehicleRegistration,
 } from '@/modules/driver/utils/driverValidators';
@@ -106,5 +107,34 @@ describe('driverValidators', () => {
       { type: 'application/pdf' }
     );
     expect(getDocumentFileError(oversized)).toMatch(/5 MB/i);
+  });
+
+  it('allows omitting document uploads when requireDocuments is false and enforces when true', () => {
+    const values = {
+      fullName: 'Sumit Driver',
+      phoneE164: '+919900004321',
+      operatingCity: 'Bengaluru',
+      governmentIdType: 'AADHAAR',
+      governmentIdNumber: 'XXXX-XXXX-4321',
+      licenseNumber: 'KA0320220004321',
+      licenseExpiryDate: '2032-12-31',
+      licenseClass: 'MCWG',
+      bankAccountHolder: 'Sumit Driver',
+      bankName: 'HDFC Bank',
+      bankAccountNumber: 'XXXXXXXX7412',
+      bankIfscCode: 'HDFC0001234',
+      bankUpiId: '',
+      declarationAccepted: true,
+    };
+    const docs = {
+      identityProof: { type: 'identityProof', label: 'Identity Proof', required: true, status: 'NOT_SUBMITTED' },
+    };
+
+    expect(
+      validateOnboardingForm(values, docs, refDate, { requireDocuments: false }).isValid
+    ).toBe(true);
+    const strict = validateOnboardingForm(values, docs, refDate, { requireDocuments: true });
+    expect(strict.isValid).toBe(false);
+    expect(strict.errors.documents).toMatch(/Upload all required documents/i);
   });
 });

@@ -2,13 +2,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DRIVER_AVAILABILITY, KYC_STATUS } from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverEarningsPage } from '@/modules/driver/DriverEarningsPage';
 import { DriverSupportPage } from '@/modules/driver/DriverSupportPage';
 import { DriverTrackingNoticeBanner } from '@/modules/driver/components/DriverStateFeedback';
-import { resetDriverSampleStore } from '@/services/driver/driverMockData';
+import * as driverProfileService from '@/services/driver/driverProfileService';
+import * as driverEarningsService from '@/services/driver/driverEarningsService';
+import * as driverJobService from '@/services/driver/driverJobService';
+import * as driverSupportService from '@/services/driver/driverSupportService';
 
 function renderDriverRoutes(initialEntry) {
   return render(
@@ -39,8 +43,126 @@ describe('Driver Portal Guide Enhancements (Bank, Tracking Notice, COD/Payouts, 
     'geolocation'
   );
 
+  let profileState;
+  let ticketsState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    profileState = {
+      id: 'drv-1',
+      fullName: 'Karthik Gowda',
+      email: 'karthik@example.com',
+      phoneE164: '+919845012345',
+      emergencyContact: '+919845099887',
+      operatingCity: 'Bengaluru',
+      preferredLanguage: 'English / Kannada',
+      kycStatus: KYC_STATUS.APPROVED,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      serviceAreas: ['Indiranagar'],
+      serviceRadiusKm: 5,
+      ratingAvg: 4.9,
+      completedTripsCount: 20,
+      cashDueInr: 185,
+      cashDueLimitInr: 1500,
+      cashJobsBlocked: false,
+      bankDetails: {
+        accountHolderName: 'Karthik Gowda',
+        bankName: 'HDFC Bank',
+        accountNumberMasked: 'XXXXXXXX7412',
+        ifscCode: 'HDFC0001234',
+        upiId: 'karthik@hdfcbank',
+        verificationStatus: KYC_STATUS.PENDING,
+      },
+    };
+    ticketsState = [];
+
+    vi.spyOn(driverProfileService, 'getProfile').mockImplementation(async () => ({
+      data: { ...profileState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverProfileService, 'updateBankDetails').mockImplementation(async (payload) => {
+      profileState = {
+        ...profileState,
+        bankDetails: { ...payload, verificationStatus: KYC_STATUS.PENDING },
+      };
+      return { data: { ...profileState }, isSampleData: false };
+    });
+    vi.spyOn(driverProfileService, 'getDriverReviews').mockResolvedValue({
+      data: [
+        {
+          id: 'rev-1',
+          bookingNumber: 'PM-BLR-2026-8700',
+          rating: 5,
+          comment: 'Reached Whitefield pickup quickly',
+          createdAt: '2026-12-27T10:00:00Z',
+        },
+      ],
+      isSampleData: false,
+    });
+    vi.spyOn(driverEarningsService, 'getEarningsSummary').mockResolvedValue({
+      data: {
+        currency: 'INR',
+        grossTripPayoutsInr: 1200,
+        platformCommissionInr: -180,
+        bonusesAndAdjustmentsInr: 0,
+        penaltiesInr: 0,
+        withdrawalsInr: -500,
+        netEarningsInr: 1020,
+        settledInr: 500,
+        pendingSettlementInr: 520,
+        cashDueInr: 185,
+        cashDueLimitInr: 1500,
+        cashJobsBlocked: false,
+      },
+      isSampleData: false,
+    });
+    vi.spyOn(driverEarningsService, 'listEarningsLedger').mockResolvedValue({
+      data: [],
+      isSampleData: false,
+    });
+    vi.spyOn(driverEarningsService, 'listPayouts').mockResolvedValue({
+      data: [
+        {
+          id: 'pay-1',
+          referenceNumber: 'UTR-HDFC-20261222-881',
+          amountInr: 500,
+          currency: 'INR',
+          bankAccountMasked: 'XXXXXXXX7412',
+          ifscCode: 'HDFC0001234',
+          status: 'SETTLED',
+          initiatedAt: '2026-12-22T09:00:00Z',
+          settledAt: '2026-12-22T12:00:00Z',
+        },
+      ],
+      isSampleData: false,
+    });
+    vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
+      data: null,
+      isSampleData: false,
+    });
+    vi.spyOn(driverJobService, 'getTripHistory').mockResolvedValue({
+      data: [],
+      isSampleData: false,
+    });
+    vi.spyOn(driverSupportService, 'listSupportTickets').mockImplementation(async () => ({
+      data: [...ticketsState],
+      isSampleData: false,
+    }));
+    vi.spyOn(driverSupportService, 'createSupportTicket').mockImplementation(async (payload) => {
+      const created = {
+        id: 'tkt-uuid-1',
+        ticketNumber: 'TKT-20261228-0001',
+        category: payload.category,
+        bookingNumber: payload.bookingNumber,
+        subject: payload.subject,
+        description: payload.description,
+        status: 'OPEN',
+        resolutionNote: null,
+        createdAt: new Date().toISOString(),
+      };
+      ticketsState.unshift(created);
+      return { data: created, isSampleData: false };
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -153,7 +275,7 @@ describe('Driver Portal Guide Enhancements (Bank, Tracking Notice, COD/Payouts, 
     ).toBeInTheDocument();
   });
 
-  it('submits and lists support tickets on DriverSupportPage', async () => {
+  it('submits and lists support tickets with ticketNumber on DriverSupportPage', async () => {
     const user = userEvent.setup();
     renderDriverRoutes('/driver/support?booking=PM-BLR-2026-9012');
 
@@ -180,6 +302,7 @@ describe('Driver Portal Guide Enhancements (Bank, Tracking Notice, COD/Payouts, 
       expect(
         screen.getByText(/Receiver phone switched off at drop/i)
       ).toBeInTheDocument();
+      expect(screen.getByText(/^TKT-20261228-0001$/i)).toBeInTheDocument();
     });
   });
 });

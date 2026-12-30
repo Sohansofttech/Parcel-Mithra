@@ -2,16 +2,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DRIVER_AVAILABILITY } from '@/constants/appConstants';
+import {
+  BOOKING_STATUS,
+  DRIVER_AVAILABILITY,
+  KYC_STATUS,
+} from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
 import { OfferCountdownBadge } from '@/modules/driver/components/OfferCountdownBadge';
+import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverJobService from '@/services/driver/driverJobService';
-import {
-  getDriverSampleStore,
-  resetDriverSampleStore,
-} from '@/services/driver/driverMockData';
 
 function renderRequestsRoutes(initialEntry = '/driver/requests') {
   return render(
@@ -40,8 +41,109 @@ describe('Driver Phase 4 — Job Offers, Details, Accept/Decline & Expiry', () =
     'geolocation'
   );
 
+  let profileState;
+  let offersState;
+
   beforeEach(() => {
-    resetDriverSampleStore({ DEV: true });
+    profileState = {
+      id: 'drv-1',
+      fullName: 'Karthik Gowda',
+      operatingCity: 'Bengaluru',
+      kycStatus: KYC_STATUS.APPROVED,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+      serviceAreas: ['Indiranagar'],
+      serviceRadiusKm: 5,
+      cashJobsBlocked: false,
+    };
+    offersState = [
+      {
+        id: 'offer-blr-901',
+        bookingId: 'bkg-901',
+        bookingNumber: 'PM-BLR-2026-9012',
+        status: BOOKING_STATUS.SEARCHING_DRIVER,
+        offerStatus: 'AVAILABLE',
+        vehicleCategory: 'TWO_WHEELER',
+        city: 'Bengaluru',
+        pickupArea: 'Indiranagar',
+        dropArea: 'Koramangala',
+        pickupStop: {
+          addressLine: '428, 100 Feet Road, Indiranagar',
+          landmark: 'Indiranagar',
+          contactName: 'Asha',
+          contactPhone: '+919800001111',
+        },
+        dropStop: {
+          addressLine: '80 Feet Road, Koramangala',
+          landmark: 'Koramangala',
+          contactName: 'Vikram',
+          contactPhone: '+919800002222',
+        },
+        goodsDescription: 'Confidential legal documents',
+        specialInstructions: 'Handle upright; collect ₹148 cash at handover',
+        estimatedWeightKg: 2.5,
+        estimatedDistanceKm: 6.4,
+        estimatedDurationMin: 22,
+        estimatedFareInr: 148,
+        estimatedPayoutInr: 125.8,
+        paymentMethod: 'CASH_ON_DELIVERY',
+        collectCashInr: 148,
+        currency: 'INR',
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      },
+      {
+        id: 'offer-blr-902',
+        bookingId: 'bkg-902',
+        bookingNumber: 'PM-BLR-2026-9015',
+        status: BOOKING_STATUS.SEARCHING_DRIVER,
+        offerStatus: 'AVAILABLE',
+        vehicleCategory: 'TWO_WHEELER',
+        city: 'Bengaluru',
+        pickupArea: 'HSR Layout',
+        dropArea: 'BTM Layout',
+        goodsDescription: 'Bakery box',
+        estimatedWeightKg: 4.0,
+        estimatedDistanceKm: 4.5,
+        estimatedDurationMin: 18,
+        estimatedFareInr: 120,
+        estimatedPayoutInr: 102,
+        paymentMethod: 'RAZORPAY_UPI',
+        currency: 'INR',
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      },
+    ];
+
+    vi.spyOn(driverProfileService, 'getProfile').mockImplementation(async () => ({
+      data: { ...profileState },
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
+      data: null,
+      isSampleData: false,
+    });
+    vi.spyOn(driverJobService, 'listJobOffers').mockImplementation(async (params = {}) => ({
+      data: params.status
+        ? offersState.filter((o) => o.offerStatus === params.status)
+        : [...offersState],
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'getJobDetails').mockImplementation(async (id) => ({
+      data: offersState.find((o) => o.id === id),
+      isSampleData: false,
+    }));
+    vi.spyOn(driverJobService, 'declineJob').mockImplementation(async (id, reason) => {
+      offersState = offersState.map((o) =>
+        o.id === id ? { ...o, offerStatus: 'DECLINED', declineReason: reason } : o
+      );
+      return { data: offersState.find((o) => o.id === id), isSampleData: false };
+    });
+    vi.spyOn(driverJobService, 'acceptJob').mockImplementation(async (id) => {
+      offersState = offersState.map((o) =>
+        o.id === id ? { ...o, offerStatus: 'ACCEPTED', status: BOOKING_STATUS.DRIVER_ASSIGNED } : o
+      );
+      profileState = { ...profileState, availabilityStatus: DRIVER_AVAILABILITY.ON_TRIP };
+      return { data: { id: 'bkg-901', bookingNumber: 'PM-BLR-2026-9012' }, isSampleData: false };
+    });
+
     Object.defineProperty(window.navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -104,8 +206,7 @@ describe('Driver Phase 4 — Job Offers, Details, Accept/Decline & Expiry', () =
   });
 
   it('shows Go Online banner and disables Accept when driver is OFFLINE', async () => {
-    getDriverSampleStore({ DEV: true }).profile.availabilityStatus =
-      DRIVER_AVAILABILITY.OFFLINE;
+    profileState.availabilityStatus = DRIVER_AVAILABILITY.OFFLINE;
 
     renderRequestsRoutes('/driver/requests');
 
@@ -126,22 +227,16 @@ describe('Driver Phase 4 — Job Offers, Details, Accept/Decline & Expiry', () =
 
     expect(await screen.findByText(/PM-BLR-2026-9012/i)).toBeInTheDocument();
 
-    // Decline the second available offer
     const declineButtons = screen.getAllByRole('button', { name: /^Decline$/i });
     await user.click(declineButtons[1]);
 
-    expect(
-      await screen.findByRole('dialog')
-    ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: /Confirm Decline/i })
-    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Confirm Decline/i }));
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    // Accept the remaining available offer
     const acceptButton = screen.getByRole('button', { name: /Accept Job/i });
     expect(acceptButton).toBeEnabled();
     await user.click(acceptButton);
@@ -150,7 +245,6 @@ describe('Driver Phase 4 — Job Offers, Details, Accept/Decline & Expiry', () =
       await screen.findByText(/Accepted PM-BLR-2026-9012/i)
     ).toBeInTheDocument();
 
-    // Switch to Accepted tab
     await user.click(
       screen.getByRole('button', { name: /Accepted \/ Assigned/i })
     );

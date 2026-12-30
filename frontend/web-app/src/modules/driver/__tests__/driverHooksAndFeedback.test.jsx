@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useNetworkStatus } from '@/modules/driver/hooks/useNetworkStatus';
 import { useDriverLocationPermission } from '@/modules/driver/hooks/useDriverLocationPermission';
-import { SampleDataBanner } from '@/modules/driver/components/SampleDataBanner';
 import {
   DriverApiErrorBanner,
   DriverLocationDeniedBanner,
@@ -100,18 +99,6 @@ describe('Driver Phase 1 hooks and state feedback components', () => {
     expect(requestedState).toBe('denied');
     expect(result.current.permissionState).toBe('denied');
     expect(result.current.error).toMatch(/denied/i);
-  });
-
-  it('renders SampleDataBanner when isSampleData is true and hides when false', () => {
-    const { rerender } = render(<SampleDataBanner isSampleData />);
-    expect(
-      screen.getByText(/SAMPLE DATA — Development Preview Only/i)
-    ).toBeInTheDocument();
-
-    rerender(<SampleDataBanner isSampleData={false} />);
-    expect(
-      screen.queryByText(/SAMPLE DATA — Development Preview Only/i)
-    ).not.toBeInTheDocument();
   });
 
   it('renders DriverStateFeedback banners and triggers retry callback', async () => {

@@ -28,37 +28,19 @@ function sanitizeTwoWheelerPayload(payload) {
   };
 }
 
-export async function getVehicle(options = {}) {
+export async function getVehicle() {
   return runDriverService({
-    env: options.env,
-    liveRequest: () => apiClient.get('/vehicles'),
-    sampleResolver: (store) => store.vehicle,
+    liveRequest: () => apiClient.get('/driver/vehicles'),
   });
 }
 
-export async function saveVehicle(payload, options = {}) {
+export async function saveVehicle(payload) {
   const safePayload = sanitizeTwoWheelerPayload(payload || {});
 
   return runDriverService({
-    env: options.env,
     liveRequest: () =>
       safePayload.id
-        ? apiClient.put(`/vehicles/${safePayload.id}`, safePayload)
-        : apiClient.post('/vehicles', safePayload),
-    sampleResolver: (store) => {
-      const registrationChanged =
-        safePayload.registrationNumber &&
-        safePayload.registrationNumber !== store.vehicle.registrationNumber;
-
-      store.vehicle = {
-        ...store.vehicle,
-        ...safePayload,
-        category: VEHICLE_CATEGORY_TWO_WHEELER,
-        verificationStatus: registrationChanged
-          ? KYC_STATUS.PENDING
-          : store.vehicle.verificationStatus,
-      };
-      return store.vehicle;
-    },
+        ? apiClient.put(`/driver/vehicles/${safePayload.id}`, safePayload)
+        : apiClient.post('/driver/vehicles', safePayload),
   });
 }

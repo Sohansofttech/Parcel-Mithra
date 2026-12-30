@@ -9,15 +9,13 @@ export const SUPPORT_TICKET_CATEGORIES = Object.freeze([
   { code: 'APP_OR_GPS', label: 'App or GPS Tracking Issue' },
 ]);
 
-export async function listSupportTickets(options = {}) {
+export async function listSupportTickets() {
   return runDriverService({
-    env: options.env,
     liveRequest: () => apiClient.get('/driver/support/tickets'),
-    sampleResolver: (store) => store.supportTickets || [],
   });
 }
 
-export async function createSupportTicket(payload, options = {}) {
+export async function createSupportTicket(payload) {
   const category = payload?.category?.trim();
   const subject = payload?.subject?.trim();
   const description = payload?.description?.trim();
@@ -34,7 +32,6 @@ export async function createSupportTicket(payload, options = {}) {
   }
 
   return runDriverService({
-    env: options.env,
     liveRequest: () =>
       apiClient.post('/driver/support/tickets', {
         category,
@@ -42,22 +39,5 @@ export async function createSupportTicket(payload, options = {}) {
         subject,
         description,
       }),
-    sampleResolver: (store) => {
-      const ticket = {
-        id: `tkt-blr-${Date.now()}`,
-        category,
-        bookingNumber,
-        subject,
-        description,
-        status: 'OPEN',
-        resolutionNote: null,
-        createdAt: new Date().toISOString(),
-      };
-      if (!Array.isArray(store.supportTickets)) {
-        store.supportTickets = [];
-      }
-      store.supportTickets.unshift(ticket);
-      return ticket;
-    },
   });
 }
