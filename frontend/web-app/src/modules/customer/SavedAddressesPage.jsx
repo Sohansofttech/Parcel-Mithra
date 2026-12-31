@@ -262,7 +262,7 @@ export function SavedAddressesPage() {
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="rounded-xl border border-brand-200 bg-white p-6 shadow-sm"
+          className="rounded-2xl border border-brand-200 bg-white p-6 shadow-sm"
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <h3 className="font-display text-base font-bold text-slate-900">
@@ -441,12 +441,14 @@ export function SavedAddressesPage() {
           {addresses.map((addr) => (
             <article
               key={addr.id}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5"
+              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-200 hover:shadow-md"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 shrink-0 text-brand-600" />
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                      <MapPin className="h-4 w-4" />
+                    </span>
                     <h3 className="font-display text-base font-bold text-slate-900">{addr.label}</h3>
                   </div>
                   {addr.isDefault && <StatusBadge tone="info">Default</StatusBadge>}

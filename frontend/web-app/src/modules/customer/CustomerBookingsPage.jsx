@@ -253,26 +253,40 @@ export function CustomerBookingsPage() {
             return (
               <article
                 key={booking.bookingId || id}
-                className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-200 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-slate-900">{id}</span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-bold text-slate-900">
+                      {id}
+                    </span>
                     <StatusBadge tone={getBookingStatusTone(booking.status)}>
                       {booking.status}
                     </StatusBadge>
-                    <span className="text-xs font-semibold text-slate-700">
+                    <span className="font-display text-sm font-bold text-slate-900 tabular-nums">
                       {formatCurrencyINR(booking.quotedAmountInr)}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    <span className="font-medium text-slate-800">Pickup:</span>{' '}
-                    {getStopAddress(booking.stops, 'PICKUP')}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    <span className="font-medium text-slate-800">Drop:</span>{' '}
-                    {getStopAddress(booking.stops, 'DROP')}
-                  </p>
+                  <div className="space-y-1 text-xs text-slate-600">
+                    <p className="flex items-center gap-2">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                        P
+                      </span>
+                      <span className="truncate">
+                        <span className="font-medium text-slate-800">Pickup:</span>{' '}
+                        {getStopAddress(booking.stops, 'PICKUP')}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                        D
+                      </span>
+                      <span className="truncate">
+                        <span className="font-medium text-slate-800">Drop:</span>{' '}
+                        {getStopAddress(booking.stops, 'DROP')}
+                      </span>
+                    </p>
+                  </div>
                   <p className="text-xs text-slate-500">
                     Booked: {formatDateTime(booking.createdAt)} · {booking.vehicleCategory}
                   </p>
