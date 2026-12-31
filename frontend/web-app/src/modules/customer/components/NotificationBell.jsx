@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Bell, CheckCheck, CreditCard, PackageCheck, Trash2, Truck } from 'lucide-react';
+import { ROUTES } from '@/constants/appConstants';
 import { useCustomerPortal } from '@/modules/customer/context/CustomerPortalContext';
 
 function categoryIcon(category) {
@@ -103,7 +105,9 @@ export function NotificationBell() {
                         <p className="truncate text-xs font-semibold text-slate-900">{item.title}</p>
                         {!item.read && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" />}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">{item.description}</p>
+                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">
+                        {item.body || item.description}
+                      </p>
                       <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-400">
                         <span>{item.category}</span>
                         {item.bookingNumber && <span>· {item.bookingNumber}</span>}
@@ -114,6 +118,15 @@ export function NotificationBell() {
                 );
               })
             )}
+          </div>
+          <div className="border-t border-slate-100 px-4 py-2 text-right">
+            <Link
+              to={ROUTES.CUSTOMER_NOTIFICATIONS}
+              onClick={() => setOpen(false)}
+              className="text-xs font-semibold text-brand-600 hover:underline"
+            >
+              View all notifications →
+            </Link>
           </div>
         </div>
       )}

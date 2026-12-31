@@ -30,18 +30,20 @@ function PortalCustomerPayments({ portal }) {
 
   if (loading) return <LoadingState label="Loading payments and receipts…" />;
 
-  const paidBookingIds = new Set(
+  const settledOrCodBookingIds = new Set(
     transactions
       .filter(
         (t) =>
           t.status === 'CAPTURED' ||
           t.status === 'VERIFIED' ||
+          t.paymentMethod === 'CASH_ON_DELIVERY' ||
+          t.method === 'CASH_ON_DELIVERY' ||
           (isLocalPreview && t.status === 'DEMO_SIMULATED')
       )
       .map((t) => t.bookingId)
   );
   const pendingBookings = bookings.filter(
-    (b) => !paidBookingIds.has(b.bookingId) && !String(b.status).startsWith('CANCELLED')
+    (b) => !settledOrCodBookingIds.has(b.bookingId) && !String(b.status).startsWith('CANCELLED') && b.status !== 'EXPIRED'
   );
 
   const handlePayBooking = async (booking) => {
@@ -184,37 +186,45 @@ function PortalCustomerPayments({ portal }) {
           <p className="mt-4 text-xs text-slate-500">No payment transactions recorded yet.</p>
         ) : (
           <div className="mt-4 space-y-3">
-            {transactions.map((tx) => (
-              <div
-                key={tx.paymentId}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-900">
-                      {tx.bookingNumber || tx.bookingId}
-                    </span>
-                    <StatusBadge tone={statusTone(tx.status)}>{tx.status}</StatusBadge>
+            {transactions.map((tx) => {
+              const txKey = tx.id || tx.paymentId;
+              const methodLabel = tx.paymentMethod || tx.method || 'RAZORPAY';
+              return (
+                <div
+                  key={txKey}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-900">
+                        {tx.bookingNumber || tx.bookingId}
+                      </span>
+                      <StatusBadge tone={statusTone(tx.status)}>
+                        {methodLabel === 'CASH_ON_DELIVERY' && tx.status === 'PENDING'
+                          ? 'COD (Pay at Delivery)'
+                          : tx.status}
+                      </StatusBadge>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {methodLabel} · {new Date(tx.paidAt || tx.createdAt).toLocaleString()}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {tx.method || 'RAZORPAY'} · {new Date(tx.paidAt || tx.createdAt).toLocaleString()}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-bold text-slate-900">
+                      INR {Number(tx.amountInr || 0).toFixed(2)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSelectedReceiptTx(tx)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Receipt
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-bold text-slate-900">
-                    INR {Number(tx.amountInr || 0).toFixed(2)}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSelectedReceiptTx(tx)}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Receipt
-                  </Button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -256,15 +266,22 @@ function StandaloneCustomerPayments() {
           ? bookingRes.items
           : [];
       setAllBookings(bookingItems);
-      const capturedBookingIds = new Set(
-        safePayments.filter((p) => p.status === 'CAPTURED').map((p) => p.bookingId)
+      const settledOrCodBookingIds = new Set(
+        safePayments
+          .filter(
+            (p) =>
+              p.status === 'CAPTURED' ||
+              p.paymentMethod === 'CASH_ON_DELIVERY' ||
+              p.method === 'CASH_ON_DELIVERY'
+          )
+          .map((p) => p.bookingId)
       );
       const unpaid = bookingItems.filter((b) => {
         const bookingId = b.bookingId || b.id;
         const amount = Number(b.finalAmountInr ?? b.quotedAmountInr ?? b.fareBreakdown?.totalInr ?? 0);
         const st = String(b.status || '');
         const isOpen = st !== 'COMPLETED' && !st.startsWith('CANCELLED') && st !== 'EXPIRED';
-        return Boolean(bookingId) && isOpen && amount > 0 && !capturedBookingIds.has(bookingId);
+        return Boolean(bookingId) && isOpen && amount > 0 && !settledOrCodBookingIds.has(bookingId);
       });
       setPendingBookings(unpaid);
     } catch (err) {
@@ -376,7 +393,11 @@ function StandaloneCustomerPayments() {
                     <td className="px-4 py-3">
                       <StatusBadge tone={toneForStatus(p.status, p.signatureVerified)}>{p.status}</StatusBadge>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-600">{p.razorpayOrderId || '—'}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      {p.paymentMethod === 'CASH_ON_DELIVERY'
+                        ? 'Cash on Delivery'
+                        : p.razorpayOrderId || '—'}
+                    </td>
                     <td className="px-4 py-3 text-xs">
                       {p.signatureVerified ? (
                         <span className="font-medium text-emerald-700">Verified</span>

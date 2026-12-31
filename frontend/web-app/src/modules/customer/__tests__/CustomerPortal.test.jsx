@@ -8,8 +8,53 @@ import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { NotificationBell } from '@/modules/customer/components/NotificationBell';
 
+import { customerService } from '@/services/api/customerService';
+import { customerNotificationService } from '@/services/api/customerNotificationService';
+
+vi.mock('@/services/api/customerNotificationService', () => ({
+  customerNotificationService: {
+    list: vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 'notif-srv-1',
+          category: 'TRACKING',
+          bookingNumber: 'PM-2026-1001',
+          title: 'Package in transit',
+          body: 'Driver is heading to Koramangala drop location.',
+          read: false,
+          createdAt: '2026-12-30T10:00:00Z',
+        },
+      ],
+      totalElements: 1,
+      totalPages: 1,
+      hasNext: false,
+      hasPrevious: false,
+    }),
+    getUnreadCount: vi.fn().mockResolvedValue(1),
+    markAsRead: vi.fn().mockResolvedValue({ id: 'notif-srv-1', read: true }),
+    markAllAsRead: vi.fn().mockResolvedValue({ updatedCount: 1 }),
+  },
+}));
+
 vi.mock('@/services/api/customerService', () => ({
   customerService: {
+    listSupportTickets: vi.fn().mockResolvedValue({
+      data: [],
+      isDemo: false,
+    }),
+    createSupportTicket: vi.fn().mockResolvedValue({
+      data: {
+        id: 'sup-1',
+        ticketNumber: 'PM-SUP-20261231-0001',
+        category: 'BOOKING',
+        bookingNumber: 'PM-2026-1001',
+        subject: 'Invoice help',
+        description: 'Need help with invoice download',
+        status: 'OPEN',
+        createdAt: '2026-12-31T10:00:00Z',
+      },
+      isDemo: false,
+    }),
     getProfile: vi.fn().mockResolvedValue({
       data: {
         fullName: 'Ananya Rao',
@@ -170,7 +215,9 @@ describe('Customer Portal Upgrade', () => {
     renderWithPortal(<NotificationBell />);
     fireEvent.click(screen.getByRole('button', { name: /Customer notifications/i }));
     expect(await screen.findByText('Notifications')).toBeInTheDocument();
-    expect(screen.getByText(/Package in transit/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Package in transit/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mark all/i }));
+    await waitFor(() => expect(customerNotificationService.markAllAsRead).toHaveBeenCalledTimes(1));
   });
 
   it('renders Razorpay payment actions and receipts on CustomerPaymentsPage', async () => {
@@ -181,10 +228,20 @@ describe('Customer Portal Upgrade', () => {
 
   it('submits support requests on CustomerSupportPage', async () => {
     renderWithPortal(<CustomerSupportPage />);
+    fireEvent.change(screen.getByLabelText(/Booking Number/i), {
+      target: { value: 'PM-2026-1001' },
+    });
     fireEvent.change(screen.getByLabelText(/Issue Details/i), {
       target: { value: 'Need help with invoice download' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Submit Support Request/i }));
-    expect(await screen.findByText(/Issue logged locally for review/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Support ticket created and saved for our support team/i)).toBeInTheDocument();
+    expect(screen.getByText('PM-SUP-20261231-0001')).toBeInTheDocument();
+    expect(customerService.createSupportTicket).toHaveBeenCalledWith({
+      category: 'BOOKING',
+      bookingNumber: 'PM-2026-1001',
+      subject: null,
+      description: 'Need help with invoice download',
+    });
   });
 });

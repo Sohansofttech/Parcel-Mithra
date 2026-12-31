@@ -64,6 +64,13 @@ public class PaymentController {
         return ok(paymentService.createOrderForBooking(request.bookingId(), currentUserService.requireUserId()), "Payment order created");
     }
 
+    @PostMapping("/cod")
+    @PreAuthorize("hasAnyRole('CUSTOMER','SUPER_ADMIN')")
+    @Operation(summary = "Confirm Cash on Delivery payment and initiate driver dispatch")
+    public ResponseEntity<ApiResponse<PaymentView>> confirmCashOnDelivery(@Valid @RequestBody CreateOrderRequest request) {
+        return ok(paymentService.recordCodPayment(request.bookingId(), currentUserService.requireUserId()), "Cash on Delivery confirmed");
+    }
+
     @PostMapping("/verify")
     @PreAuthorize("hasAnyRole('CUSTOMER','SUPER_ADMIN')")
     @Operation(summary = "Verify Razorpay Checkout HMAC signature server-side")

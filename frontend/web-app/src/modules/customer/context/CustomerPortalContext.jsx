@@ -1,16 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AuthContext } from '@/context/AuthContext';
 import { customerService } from '@/services/api/customerService';
+import { customerNotificationService } from '@/services/api/customerNotificationService';
 import { customerBookingService } from '@/services/customer/customerBookingService';
 import { customerPaymentService } from '@/services/customer/customerPaymentService';
 import {
   dispatchBrowserNotification,
   playNotificationChime,
   readNotificationPrefs,
-  readNotifications,
   requestBrowserNotificationPermission,
   writeNotificationPrefs,
-  writeNotifications,
 } from '@/services/customer/customerNotificationService';
 
 const CustomerPortalContext = createContext(null);
@@ -24,7 +23,8 @@ export function CustomerPortalProvider({ children }) {
   const [addresses, setAddresses] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [transactions, setTransactions] = useState([]);
-  const [notifications, setNotifications] = useState(() => readNotifications());
+  const [notifications, setNotifications] = useState([]);
+  const [serverUnreadCount, setServerUnreadCount] = useState(null);
   const [notificationPrefs, setNotificationPrefs] = useState(() => readNotificationPrefs());
   const [isDemo, setIsDemo] = useState(false);
   const [isLocalPreview, setIsLocalPreview] = useState(false);
@@ -44,18 +44,39 @@ export function CustomerPortalProvider({ children }) {
     setError('');
     setPaymentsError('');
     try {
-      const [profileRes, addressesRes, bookingsRes, txResult] = await Promise.all([
-        customerService.getProfile(),
-        customerService.getSavedAddresses(),
-        customerBookingService.listBookings(),
-        customerPaymentService.listTransactions().then(
-          (res) => ({ ok: true, res }),
-          (err) => ({ ok: false, err })
-        ),
-      ]);
+      const [profileRes, addressesRes, bookingsRes, txResult, notifResult, unreadResult] =
+        await Promise.all([
+          customerService.getProfile(),
+          customerService.getSavedAddresses(),
+          customerBookingService.listBookings(),
+          customerPaymentService.listTransactions().then(
+            (res) => ({ ok: true, res }),
+            (err) => ({ ok: false, err })
+          ),
+          !isCustomerPreview && typeof customerNotificationService?.list === 'function'
+            ? customerNotificationService.list({ page: 0, size: 20 }).then(
+                (res) => ({ ok: true, res }),
+                () => ({ ok: false })
+              )
+            : Promise.resolve({ ok: false }),
+          !isCustomerPreview && typeof customerNotificationService?.getUnreadCount === 'function'
+            ? customerNotificationService.getUnreadCount().then(
+                (count) => ({ ok: true, count }),
+                () => ({ ok: false })
+              )
+            : Promise.resolve({ ok: false }),
+        ]);
       setProfile(profileRes.data);
       setAddresses(addressesRes.data || []);
       setBookings(bookingsRes.data || []);
+      if (notifResult.ok && Array.isArray(notifResult.res?.items)) {
+        setNotifications(notifResult.res.items);
+      }
+      if (unreadResult.ok && Number.isFinite(Number(unreadResult.count))) {
+        setServerUnreadCount(Number(unreadResult.count));
+      } else if (notifResult.ok && Array.isArray(notifResult.res?.items)) {
+        setServerUnreadCount(notifResult.res.items.filter((n) => !n.read).length);
+      }
       if (txResult.ok) {
         setTransactions(txResult.res.data || []);
         setIsPaymentsDemo(Boolean(txResult.res.isDemo));
@@ -109,15 +130,13 @@ export function CustomerPortalProvider({ children }) {
         bookingId,
         bookingNumber,
         title,
+        body: description,
         description,
         read: false,
         createdAt: new Date().toISOString(),
       };
-      setNotifications((prev) => {
-        const next = [entry, ...prev].slice(0, 50);
-        writeNotifications(next);
-        return next;
-      });
+      setNotifications((prev) => [entry, ...prev].slice(0, 50));
+      setServerUnreadCount((prev) => (prev == null ? null : prev + 1));
       if (notificationPrefs.soundEnabled) {
         playNotificationChime();
       }
@@ -129,25 +148,42 @@ export function CustomerPortalProvider({ children }) {
     [notificationPrefs.browserPushEnabled, notificationPrefs.soundEnabled]
   );
 
-  const markNotificationRead = useCallback((id) => {
+  const markNotificationRead = useCallback(async (id) => {
     setNotifications((prev) => {
-      const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
-      writeNotifications(next);
-      return next;
+      const target = prev.find((n) => n.id === id);
+      if (target && !target.read) {
+        setServerUnreadCount((count) => (count == null ? null : Math.max(0, count - 1)));
+      }
+      return prev.map((n) => (n.id === id ? { ...n, read: true } : n));
     });
+    if (
+      id &&
+      !String(id).startsWith('notif-') &&
+      typeof customerNotificationService?.markAsRead === 'function'
+    ) {
+      try {
+        await customerNotificationService.markAsRead(id);
+      } catch {
+        // Keep optimistic UI state; next refresh syncs server unread state.
+      }
+    }
   }, []);
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => {
-      const next = prev.map((n) => ({ ...n, read: true }));
-      writeNotifications(next);
-      return next;
-    });
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setServerUnreadCount(0);
+    if (typeof customerNotificationService?.markAllAsRead === 'function') {
+      try {
+        await customerNotificationService.markAllAsRead();
+      } catch {
+        // Keep optimistic UI state; next refresh syncs server unread state.
+      }
+    }
   }, []);
 
   const clearNotifications = useCallback(() => {
-    writeNotifications([]);
     setNotifications([]);
+    setServerUnreadCount(0);
   }, []);
 
   const updateNotificationPrefs = useCallback((patch) => {
@@ -166,8 +202,11 @@ export function CustomerPortalProvider({ children }) {
   }, [updateNotificationPrefs]);
 
   const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
+    () =>
+      serverUnreadCount != null
+        ? serverUnreadCount
+        : notifications.filter((n) => !n.read).length,
+    [notifications, serverUnreadCount]
   );
 
   const value = useMemo(

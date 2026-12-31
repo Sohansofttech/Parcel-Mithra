@@ -38,6 +38,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     allowedRoles.includes(ROLES.CUSTOMER);
 
   const isLocalCustomerDemo =
+    !isAuthenticated &&
     LOCAL_CUSTOMER_DEMO_MODE &&
     !isCustomerPreviewDismissed() &&
     allowedRoles.includes(ROLES.CUSTOMER);

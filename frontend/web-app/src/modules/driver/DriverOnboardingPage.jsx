@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  Bike,
   CheckCircle2,
   Clock,
   FileCheck2,
@@ -8,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { TextInput } from '@/components/forms/TextInput';
-import { KYC_STATUS } from '@/constants/appConstants';
+import { DRIVER_ROUTES, KYC_STATUS } from '@/constants/appConstants';
 import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
 import { DocumentUploadCard } from '@/modules/driver/components/DocumentUploadCard';
 import { KycStatusBadge } from '@/modules/driver/components/DriverStatusBadges';
@@ -24,6 +26,7 @@ import {
   validateOnboardingForm,
 } from '@/modules/driver/utils/driverValidators';
 import * as driverOnboardingService from '@/services/driver/driverOnboardingService';
+import * as driverVehicleService from '@/services/driver/driverVehicleService';
 import { cn, formatErrorMessage } from '@/utils/formatters';
 
 const DOCUMENT_DEFINITIONS = [
@@ -161,6 +164,7 @@ export function DriverOnboardingPage() {
   const { profile, isOffline, refreshProfile } = useDriverPortal();
 
   const [onboarding, setOnboarding] = useState(null);
+  const [vehicle, setVehicle] = useState(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -192,8 +196,12 @@ export function DriverOnboardingPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await driverOnboardingService.getOnboardingStatus();
+      const [response, vehicleRes] = await Promise.all([
+        driverOnboardingService.getOnboardingStatus(),
+        driverVehicleService.getVehicle().catch(() => ({ data: null })),
+      ]);
       setOnboarding(response.data);
+      setVehicle(vehicleRes?.data || null);
     } catch (err) {
       setError(err);
     } finally {
@@ -543,6 +551,26 @@ export function DriverOnboardingPage() {
                 : 'File uploads are optional right now so you can submit and test onboarding without Storage configured. You can make them mandatory later via VITE_REQUIRE_DOCUMENT_UPLOADS=true.'}
             </p>
           </div>
+
+          {vehicle === null && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-signal-50 px-4 py-3 text-xs text-amber-950"
+            >
+              <div className="flex items-center gap-2.5">
+                <Bike className="h-4 w-4 shrink-0 text-signal-600" />
+                <span>
+                  <strong>Register your two-wheeler first</strong> before uploading Vehicle RC, Insurance, or PUC documents.
+                </span>
+              </div>
+              <Link
+                to={DRIVER_ROUTES.vehicle}
+                className="rounded-lg bg-brand-600 px-3 py-1.5 font-semibold text-white hover:bg-brand-700"
+              >
+                Register Two-Wheeler →
+              </Link>
+            </div>
+          )}
 
           {fieldErrors.documents && (
             <div

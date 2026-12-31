@@ -10,6 +10,7 @@ import com.logistics.platform.dispatch.service.DispatchService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ public class PaymentService {
     private final ObjectMapper objectMapper;
     private final DispatchService dispatchService;
 
+    @Autowired
     public PaymentService(
             ObjectProvider<DataSource> dataSourceProvider,
             RazorpayClient razorpayClient,
@@ -51,6 +53,18 @@ public class PaymentService {
         this.razorpayClient = razorpayClient;
         this.objectMapper = objectMapper;
         this.dispatchService = dispatchServiceProvider != null ? dispatchServiceProvider.getIfAvailable() : null;
+    }
+
+    public PaymentService(
+            JdbcTemplate jdbc,
+            RazorpayClient razorpayClient,
+            ObjectMapper objectMapper,
+            DispatchService dispatchService
+    ) {
+        this.jdbc = jdbc;
+        this.razorpayClient = razorpayClient;
+        this.objectMapper = objectMapper;
+        this.dispatchService = dispatchService;
     }
 
     public record OrderResponse(
@@ -71,6 +85,7 @@ public class PaymentService {
             String bookingNumber,
             BigDecimal amountInr,
             String currency,
+            String paymentMethod,
             String status,
             String razorpayOrderId,
             String razorpayPaymentId,
@@ -126,8 +141,8 @@ public class PaymentService {
 
         UUID paymentId = UUID.randomUUID();
         jdbc.update(
-                "INSERT INTO public.payments (id, booking_id, customer_id, amount_inr, currency, status, razorpay_order_id) " +
-                "VALUES (?, ?, ?, ?, 'INR', 'PENDING'::public.payment_status, ?)",
+                "INSERT INTO public.payments (id, booking_id, customer_id, amount_inr, currency, payment_method, status, razorpay_order_id) " +
+                "VALUES (?, ?, ?, ?, 'INR', 'RAZORPAY_UPI'::public.payment_method, 'PENDING'::public.payment_status, ?)",
                 paymentId, bookingId, booking.get("customer_id"), amountInr, order.orderId()
         );
 
@@ -141,6 +156,88 @@ public class PaymentService {
                 amountInr,
                 order.currency()
         );
+    }
+
+    @Transactional
+    public PaymentView recordCodPayment(UUID bookingId, UUID userId) {
+        requireDatabase();
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT b.id, b.booking_number, b.customer_id, b.status::TEXT AS status, " +
+                "COALESCE(b.final_amount_inr, b.quoted_amount_inr) AS amount_inr, cp.user_id AS owner_user_id " +
+                "FROM public.bookings b JOIN public.customer_profiles cp ON cp.id = b.customer_id " +
+                "WHERE b.id = ? FOR UPDATE",
+                bookingId
+        );
+        if (rows.isEmpty()) {
+            throw new ResourceNotFoundException("Booking not found.");
+        }
+        Map<String, Object> booking = rows.getFirst();
+        if (!userId.equals(booking.get("owner_user_id"))) {
+            throw new ForbiddenException("Only the booking owner can confirm Cash on Delivery.");
+        }
+        String bookingStatus = String.valueOf(booking.get("status"));
+        if ("COMPLETED".equals(bookingStatus) || bookingStatus.startsWith("CANCELLED") || "EXPIRED".equals(bookingStatus)) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE",
+                    "Cannot select Cash on Delivery for a " + bookingStatus.toLowerCase() + " booking.");
+        }
+        BigDecimal amountInr = (BigDecimal) booking.get("amount_inr");
+        if (amountInr == null || amountInr.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "FARE_NOT_FINALIZED",
+                    "Booking fare is not available yet.");
+        }
+
+        Long captured = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM public.payments WHERE booking_id = ? AND status = 'CAPTURED'::public.payment_status",
+                Long.class, bookingId
+        );
+        if (captured != null && captured > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_ALREADY_COMPLETED",
+                    "Payment for this booking has already been captured.");
+        }
+
+        List<UUID> existingCodIds = jdbc.query(
+                "SELECT id FROM public.payments " +
+                "WHERE booking_id = ? AND payment_method = 'CASH_ON_DELIVERY'::public.payment_method " +
+                "AND status = 'PENDING'::public.payment_status ORDER BY created_at DESC LIMIT 1",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                bookingId
+        );
+
+        UUID paymentId;
+        if (!existingCodIds.isEmpty()) {
+            paymentId = existingCodIds.getFirst();
+        } else {
+            paymentId = UUID.randomUUID();
+            jdbc.update(
+                    "INSERT INTO public.payments (id, booking_id, customer_id, amount_inr, currency, payment_method, status, signature_verified) " +
+                    "VALUES (?, ?, ?, ?, 'INR', 'CASH_ON_DELIVERY'::public.payment_method, 'PENDING'::public.payment_status, FALSE)",
+                    paymentId, bookingId, booking.get("customer_id"), amountInr
+            );
+        }
+
+        if ("DRAFT".equals(bookingStatus) || "REQUESTED".equals(bookingStatus)) {
+            jdbc.update(
+                    "UPDATE public.bookings SET status = 'SEARCHING_DRIVER'::public.booking_status WHERE id = ?",
+                    bookingId
+            );
+            jdbc.update(
+                    "INSERT INTO public.booking_status_history (booking_id, from_status, to_status, changed_by, reason) " +
+                    "VALUES (?, ?::public.booking_status, 'SEARCHING_DRIVER'::public.booking_status, ?, 'Cash on Delivery confirmed')",
+                    bookingId, bookingStatus, userId
+            );
+            createNotification(userId, bookingId, "BOOKING", "Cash on Delivery Confirmed",
+                    "Booking " + booking.get("booking_number") + " confirmed (Cash on Delivery). Looking for a nearby delivery partner.");
+        }
+
+        if (dispatchService != null) {
+            try {
+                dispatchService.dispatchBooking(bookingId, null);
+            } catch (Exception ignored) {
+                // Non-fatal: retry scheduler/manual assign handles dispatch
+            }
+        }
+
+        return loadPaymentView(paymentId);
     }
 
     @Transactional(noRollbackFor = ApiException.class)
@@ -340,7 +437,7 @@ public class PaymentService {
     public List<PaymentView> listCustomerPayments(UUID userId) {
         requireDatabase();
         return jdbc.query(
-                "SELECT p.id, p.booking_id, b.booking_number, p.amount_inr, p.currency, p.status::TEXT AS status, " +
+                "SELECT p.id, p.booking_id, b.booking_number, p.amount_inr, p.currency, p.payment_method::TEXT AS payment_method, p.status::TEXT AS status, " +
                 "p.razorpay_order_id, p.razorpay_payment_id, p.signature_verified, p.failure_reason, p.paid_at, p.created_at " +
                 "FROM public.payments p " +
                 "JOIN public.customer_profiles cp ON cp.id = p.customer_id " +
@@ -352,6 +449,7 @@ public class PaymentService {
                         rs.getString("booking_number"),
                         rs.getBigDecimal("amount_inr"),
                         rs.getString("currency"),
+                        rs.getString("payment_method"),
                         rs.getString("status"),
                         rs.getString("razorpay_order_id"),
                         rs.getString("razorpay_payment_id"),
@@ -429,7 +527,7 @@ public class PaymentService {
 
     private PaymentView loadPaymentView(UUID paymentId) {
         return jdbc.queryForObject(
-                "SELECT p.id, p.booking_id, b.booking_number, p.amount_inr, p.currency, p.status::TEXT AS status, " +
+                "SELECT p.id, p.booking_id, b.booking_number, p.amount_inr, p.currency, p.payment_method::TEXT AS payment_method, p.status::TEXT AS status, " +
                 "p.razorpay_order_id, p.razorpay_payment_id, p.signature_verified, p.failure_reason, p.paid_at, p.created_at " +
                 "FROM public.payments p JOIN public.bookings b ON b.id = p.booking_id WHERE p.id = ?",
                 (rs, i) -> new PaymentView(
@@ -438,6 +536,7 @@ public class PaymentService {
                         rs.getString("booking_number"),
                         rs.getBigDecimal("amount_inr"),
                         rs.getString("currency"),
+                        rs.getString("payment_method"),
                         rs.getString("status"),
                         rs.getString("razorpay_order_id"),
                         rs.getString("razorpay_payment_id"),

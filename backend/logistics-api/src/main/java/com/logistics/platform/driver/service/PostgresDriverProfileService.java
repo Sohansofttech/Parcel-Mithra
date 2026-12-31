@@ -339,6 +339,20 @@ public class PostgresDriverProfileService implements DriverProfileService {
                 current.driverId()
         );
 
+        if ("ONLINE".equals(targetStatus)) {
+            jdbc.update(
+                    "UPDATE public.vehicles SET is_available = TRUE " +
+                    "WHERE driver_id = ? AND compliance_status = 'APPROVED'::public.kyc_status " +
+                    "  AND is_active = TRUE AND is_available = FALSE " +
+                    "  AND NOT EXISTS (" +
+                    "      SELECT 1 FROM public.bookings b " +
+                    "      WHERE b.vehicle_id = public.vehicles.id " +
+                    "        AND b.status IN " + ACTIVE_TRIP_STATUSES_SQL +
+                    "  )",
+                    current.driverId()
+            );
+        }
+
         return loadProfileByUserId(authenticatedUserId);
     }
 

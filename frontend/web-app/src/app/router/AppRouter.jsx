@@ -52,7 +52,6 @@ import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
 import {
   IS_DEV_DIRECT_PORTAL_MODE,
-  LOCAL_CUSTOMER_DEMO_MODE,
   ROLES,
   ROUTES,
 } from '@/constants/appConstants';
@@ -61,46 +60,10 @@ export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route
-          path={ROUTES.HOME}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <LandingPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.LOGIN}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <LoginPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.REGISTER}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <RegisterPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.AUTH_CALLBACK}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <AuthCallbackPage />
-            )
-          }
-        />
+        <Route path={ROUTES.HOME} element={<LandingPage />} />
+        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+        <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
         {IS_DEV_DIRECT_PORTAL_MODE ? (
           <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
         ) : (

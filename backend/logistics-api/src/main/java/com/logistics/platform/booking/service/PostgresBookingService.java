@@ -30,6 +30,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -59,6 +60,11 @@ public class PostgresBookingService implements BookingService {
             BookingStatus.SEARCHING_DRIVER.name()
     );
 
+    private static final Set<String> PICKUP_OTP_ELIGIBLE_STATUSES = Set.of(
+            BookingStatus.DRIVER_ASSIGNED.name(),
+            BookingStatus.DRIVER_ARRIVED_PICKUP.name()
+    );
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
     private final ObjectMapper responseMapper;
     private final ObjectMapper canonicalHashMapper;
@@ -220,16 +226,8 @@ public class PostgresBookingService implements BookingService {
         CustomerNotificationService.insertInApp(
                 jdbc, authenticatedUserId, header.id(), "BOOKING",
                 "Booking Created — " + bookingNumber,
-                "Your two-wheeler delivery booking " + bookingNumber + " has been created. We are finding the nearest verified partner."
+                "Your two-wheeler delivery booking " + bookingNumber + " has been created. Complete payment or confirm Cash on Delivery to begin partner dispatch."
         );
-
-        if (dispatchService != null) {
-            try {
-                dispatchService.dispatchBooking(header.id(), null);
-            } catch (Exception ignored) {
-                // Keep newly created booking intact; scheduler/retry handles dispatch if unavailable
-            }
-        }
 
         return new BookingCreationResult(createdStatus, response);
     }
@@ -408,6 +406,57 @@ public class PostgresBookingService implements BookingService {
         );
 
         return getCustomerBooking(bookingId, authenticatedUserId);
+    }
+
+    @Override
+    @Transactional
+    public PickupOtpIssuedResponse generatePickupOtp(UUID bookingId, UUID authenticatedUserId) {
+        UUID customerId = resolveCustomerProfileId(authenticatedUserId);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, booking_number, status::TEXT AS status, driver_id " +
+                "FROM public.bookings WHERE id = ? AND customer_id = ? FOR UPDATE",
+                bookingId,
+                customerId
+        );
+        if (rows.isEmpty()) {
+            throw new ResourceNotFoundException("Booking not found: " + bookingId);
+        }
+        Map<String, Object> booking = rows.getFirst();
+        String status = String.valueOf(booking.get("status"));
+        if (!PICKUP_OTP_ELIGIBLE_STATUSES.contains(status) || booking.get("driver_id") == null) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "PICKUP_OTP_NOT_ELIGIBLE",
+                    "Pickup OTP is available only after a delivery partner is assigned and before pickup."
+            );
+        }
+
+        String bookingNumber = String.valueOf(booking.get("booking_number"));
+        String otp = String.format(Locale.ROOT, "%04d", 1000 + SECURE_RANDOM.nextInt(9000));
+        String otpHash = sha256Hex(otp);
+
+        jdbc.update(
+                "UPDATE public.bookings SET pickup_otp_hash = ? WHERE id = ?",
+                otpHash,
+                bookingId
+        );
+
+        CustomerNotificationService.insertInApp(
+                jdbc,
+                authenticatedUserId,
+                bookingId,
+                "PICKUP_OTP",
+                "Pickup verification code for " + bookingNumber,
+                "Share Pickup Code " + otp + " with your delivery partner when they arrive at pickup."
+        );
+
+        return new PickupOtpIssuedResponse(
+                bookingId,
+                bookingNumber,
+                "PICKUP",
+                otp,
+                Instant.now().plusSeconds(3600)
+        );
     }
 
     private BookingCreationResult acquireOrReplayIdempotency(String scopedKey, UUID userId, String requestHash) {

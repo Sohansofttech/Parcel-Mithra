@@ -49,7 +49,11 @@ export function RegisterPage() {
 
         <Link
           to={ROUTES.LOGIN}
-          state={isDriverIntent ? { from: { pathname: ROUTES.DRIVER_APPLY } } : undefined}
+          state={
+            isDriverIntent
+              ? { from: { pathname: ROUTES.DRIVER_APPLY }, intent: 'driver' }
+              : undefined
+          }
           className="mt-6 block"
         >
           <Button className="w-full">
