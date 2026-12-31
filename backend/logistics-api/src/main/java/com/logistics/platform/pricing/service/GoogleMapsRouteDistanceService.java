@@ -1,5 +1,7 @@
 package com.logistics.platform.pricing.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.pricing.config.GoogleMapsProperties;
 import org.slf4j.Logger;
@@ -104,6 +106,7 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
                     .retrieve()
                     .body(RoutesResponse.class);
         } catch (RestClientResponseException ex) {
+            logSanitizedRoutesFailure(ex);
             int statusCode = ex.getStatusCode().value();
             if (statusCode == 401 || statusCode == 403) {
                 if (isDevFallbackPermitted()) {
@@ -117,7 +120,6 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
                         "Google Maps server API key was rejected (" + statusCode + "). Configure a valid GOOGLE_MAPS_SERVER_API_KEY."
                 );
             }
-            log.warn("Google Maps Routes API returned HTTP {}", statusCode);
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "ROUTE_SERVICE_ERROR",
@@ -232,6 +234,25 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
                     "Google Maps returned an unparseable route duration."
             );
         }
+    }
+
+    private static void logSanitizedRoutesFailure(RestClientResponseException ex) {
+        String status = "";
+        String message = "";
+        String body = ex.getResponseBodyAsString();
+        if (body != null && !body.isBlank()) {
+            try {
+                JsonNode err = new ObjectMapper().readTree(body).path("error");
+                status = err.path("status").asText("");
+                message = err.path("message").asText("");
+            } catch (Exception ignored) {
+                // Non-JSON error body; keep sanitized fields empty.
+            }
+        }
+        log.warn("Google Maps Routes API returned HTTP {} (status={}, message={})",
+                ex.getStatusCode().value(),
+                status.isBlank() ? "UNKNOWN" : status,
+                message.isBlank() ? "none" : message);
     }
 
     private static boolean isTimeout(Throwable ex) {

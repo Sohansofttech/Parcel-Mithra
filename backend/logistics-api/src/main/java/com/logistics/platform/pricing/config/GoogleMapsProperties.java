@@ -19,7 +19,22 @@ public class GoogleMapsProperties {
     }
 
     public void setServerApiKey(String serverApiKey) {
-        this.serverApiKey = serverApiKey;
+        this.serverApiKey = normalizeConfigValue(serverApiKey);
+    }
+
+    private static String normalizeConfigValue(String value) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() >= 2) {
+            char first = trimmed.charAt(0);
+            char last = trimmed.charAt(trimmed.length() - 1);
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                return trimmed.substring(1, trimmed.length() - 1).trim();
+            }
+        }
+        return trimmed;
     }
 
     public String getRoutesApiUrl() {

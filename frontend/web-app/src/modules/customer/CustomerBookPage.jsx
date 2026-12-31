@@ -269,6 +269,7 @@ export function CustomerBookPage() {
           });
           setPaymentStatus('DEMO_SIMULATED');
           setConfirmedBooking({ ...booking, isDemo: true });
+          setPendingCreatedBooking(null);
           setStep(9);
           await refreshAll();
           return;

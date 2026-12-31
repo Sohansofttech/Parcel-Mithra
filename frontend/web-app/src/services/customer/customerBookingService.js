@@ -112,6 +112,9 @@ const SEED_DEMO_BOOKINGS = [
 ];
 
 function isEndpointUnavailable(error) {
+  if (import.meta.env.PROD) {
+    return false;
+  }
   const status = error?.response?.status;
   if (LOCAL_CUSTOMER_DEMO_MODE && status === 401 && !error?.config?.headers?.Authorization) {
     return true;

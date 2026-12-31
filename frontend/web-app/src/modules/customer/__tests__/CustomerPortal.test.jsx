@@ -7,6 +7,8 @@ import { CustomerBookPage } from '@/modules/customer/CustomerBookPage';
 import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { NotificationBell } from '@/modules/customer/components/NotificationBell';
+import { customerBookingService } from '@/services/customer/customerBookingService';
+import { customerPaymentService } from '@/services/customer/customerPaymentService';
 
 import { customerService } from '@/services/api/customerService';
 import { customerSupportService } from '@/services/api/customerSupportService';
@@ -229,6 +231,49 @@ describe('Customer Portal Upgrade', () => {
     fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
     await waitFor(() => expect(screen.getByText(/Booking Confirmed!/i)).toBeInTheDocument());
     expect(screen.getByText('PM-2026-1002')).toBeInTheDocument();
+  });
+
+  it('reuses existing pendingBooking on payment retry without creating duplicate bookings', async () => {
+    customerBookingService.createBooking.mockClear();
+    customerPaymentService.recordCashOnDelivery.mockClear();
+    customerPaymentService.recordCashOnDelivery
+      .mockRejectedValueOnce(new Error('Temporary payment gateway failure'))
+      .mockResolvedValueOnce({
+        data: {
+          paymentId: 'pay-cod-retry',
+          bookingId: 'bk-new',
+          status: 'PENDING',
+          method: 'CASH_ON_DELIVERY',
+        },
+        isDemo: true,
+      });
+
+    renderWithPortal(<CustomerBookPage />);
+    await screen.findByText(/Step 1: Select Pickup Location/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /Next: Drop Location/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next: View Route/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next: Choose Two-Wheeler/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next: View Fare Breakdown/i }));
+    await waitFor(() => expect(screen.getByText(/Step 5: Estimated Fare Breakdown/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Next: Sender & Receiver/i }));
+    fireEvent.change(screen.getByLabelText(/Receiver Name/i), { target: { value: 'Vikram' } });
+    fireEvent.change(screen.getByLabelText(/Receiver Phone/i), { target: { value: '+919880112233' } });
+    fireEvent.click(screen.getByRole('button', { name: /Next: Review Booking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Next: Proceed to Payment/i }));
+    expect(screen.getByText(/Step 8: Payment/i)).toBeInTheDocument();
+
+    // First payment attempt fails after booking is created
+    fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary payment gateway failure');
+    expect(customerBookingService.createBooking).toHaveBeenCalledTimes(1);
+
+    // Retry payment: must reuse existing pendingBooking without calling createBooking again
+    fireEvent.click(screen.getByRole('button', { name: /Cash on Delivery/i }));
+    await waitFor(() => expect(screen.getByText(/Booking Confirmed!/i)).toBeInTheDocument());
+    expect(customerBookingService.createBooking).toHaveBeenCalledTimes(1);
+    expect(customerPaymentService.recordCashOnDelivery).toHaveBeenCalledTimes(2);
   });
 
   it('supports NotificationBell dropdown and mark all read', async () => {
