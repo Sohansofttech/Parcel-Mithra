@@ -31,8 +31,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -96,5 +98,21 @@ class AuthControllerSecurityTest {
                 .andExpect(jsonPath("$.data.id").value(userId))
                 .andExpect(jsonPath("$.data.email").value("driver@parcelmithra.in"))
                 .andExpect(jsonPath("$.data.primaryRole").value("DRIVER"));
+    }
+
+    @Test
+    void otpSendAndVerifyArePublicRoutesAndReachRequestValidationWithoutBearerToken() throws Exception {
+        // Invalid DTOs are deliberate: validation runs before the OTP service, so
+        // this proves the security chain permits unauthenticated access without
+        // sending an SMS or invoking reCAPTCHA/Fast2SMS integrations.
+        mockMvc.perform(post(ApiConstants.API_V1_PREFIX + "/auth/otp/send")
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post(ApiConstants.API_V1_PREFIX + "/auth/otp/verify")
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
     }
 }

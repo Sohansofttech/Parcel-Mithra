@@ -114,6 +114,17 @@ function setHeaderValue(headers, name, value) {
   headers[name] = value;
 }
 
+function deleteHeaderValue(headers, name) {
+  if (!headers) return;
+  if (typeof headers.delete === 'function') {
+    headers.delete(name);
+    return;
+  }
+  const lower = name.toLowerCase();
+  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === lower);
+  if (key) delete headers[key];
+}
+
 const apiClient = axios.create({
   baseURL,
   timeout: 15000,
@@ -129,6 +140,13 @@ apiClient.interceptors.request.use(async (config) => {
     error.code = 'API_BASE_URL_INVALID';
     error.config = config;
     return Promise.reject(error);
+  }
+
+  if (config.skipAuth) {
+    // Public auth/bootstrap requests must not carry an expired bearer token.
+    // Spring's resource-server filter validates any presented token before
+    // authorization, including requests to permitAll endpoints.
+    deleteHeaderValue(config.headers, 'Authorization');
   }
 
   const preserveRetryAuthHeader =
