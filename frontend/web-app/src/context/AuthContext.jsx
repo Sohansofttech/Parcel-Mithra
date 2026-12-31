@@ -160,6 +160,14 @@ export function AuthProvider({ children }) {
     return null;
   }, [applySession]);
 
+  const reloadUser = useCallback(async () => {
+    const current = await getActiveSession().catch(() => null);
+    if (current?.access_token) {
+      return applySession(current);
+    }
+    return applySession(session);
+  }, [applySession, session]);
+
   useEffect(() => {
     registerTokenRefresher(refresh);
     registerUnauthorizedHandler((authFailure) => {
@@ -212,6 +220,7 @@ export function AuthProvider({ children }) {
       verifyOtpAndSignIn,
       refresh,
       refreshSession: refresh,
+      reloadUser,
       signOut,
     }),
     [
@@ -224,6 +233,7 @@ export function AuthProvider({ children }) {
       authError,
       verifyOtpAndSignIn,
       refresh,
+      reloadUser,
       signOut,
     ]
   );

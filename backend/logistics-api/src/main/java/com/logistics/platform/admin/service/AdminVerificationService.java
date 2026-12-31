@@ -99,7 +99,7 @@ public class AdminVerificationService {
         }
 
         driver.setKycStatus(newStatus);
-        if (newStatus == KycStatus.REJECTED) {
+        if (newStatus != KycStatus.APPROVED) {
             driver.setAvailabilityStatus(DriverAvailability.OFFLINE);
         }
         DriverProfile saved = requireDriverRepository().save(driver);

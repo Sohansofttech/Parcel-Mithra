@@ -156,6 +156,7 @@ export function ProofOfDeliveryForm({
             setValidationError(null);
           }}
           placeholder="4-digit delivery code or POD ref"
+          helperText="Recorded in delivery_proofs. Enter the receiver's delivery code or handover note."
           required
         />
       </div>
@@ -256,7 +257,7 @@ export function ProofOfDeliveryForm({
           role="status"
           className="rounded-lg border border-amber-200 bg-signal-50 px-3 py-2 text-xs text-amber-950"
         >
-          Reconnect to the internet before submitting Proof of Delivery.
+          Reconnect to the internet before submitting Proof of Delivery. Your photo, signature, and handover details remain preserved on this screen.
         </div>
       )}
 

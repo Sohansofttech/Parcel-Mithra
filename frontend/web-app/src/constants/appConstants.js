@@ -96,6 +96,7 @@ export const ROUTES = Object.freeze({
   CUSTOMER_ADDRESSES: '/customer/addresses',
   CUSTOMER_SETTINGS: '/customer/settings',
   DRIVER: '/driver',
+  DRIVER_APPLY: '/driver/apply',
   DRIVER_PROFILE: '/driver/profile',
   DRIVER_ONBOARDING: '/driver/onboarding',
   DRIVER_VEHICLE: '/driver/vehicle',
@@ -150,6 +151,7 @@ export const EARNING_ENTRY_TYPE = Object.freeze({
 });
 
 export const DRIVER_ROUTES = Object.freeze({
+  apply: '/driver/apply',
   dashboard: '/driver',
   profile: '/driver/profile',
   onboarding: '/driver/onboarding',

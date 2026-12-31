@@ -99,6 +99,20 @@ describe('ProtectedRoute for Driver Portal', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders driver portal children when multi-role user includes DRIVER', () => {
+    renderProtectedDriverRoute({
+      loading: false,
+      isAuthConfigured: true,
+      isAuthenticated: true,
+      role: ROLES.CUSTOMER,
+      user: { roles: [ROLES.CUSTOMER, ROLES.DRIVER] },
+    });
+
+    expect(
+      screen.getByText('Driver Portal Protected Content')
+    ).toBeInTheDocument();
+  });
+
   it('renders driver portal children for SUPER_ADMIN role', () => {
     renderProtectedDriverRoute({
       loading: false,

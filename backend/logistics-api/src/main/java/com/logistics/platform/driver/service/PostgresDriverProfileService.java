@@ -2,7 +2,9 @@ package com.logistics.platform.driver.service;
 
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.driver.dto.ApplyDriverRequest;
 import com.logistics.platform.driver.dto.DriverBankDetailsDto;
 import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
@@ -60,9 +62,150 @@ public class PostgresDriverProfileService implements DriverProfileService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
+    @Transactional
+    public DriverPortalProfileResponse applyAsDriver(UUID authenticatedUserId, ApplyDriverRequest request) {
+        if (!request.twoWheelerOnlyAccepted()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "TWO_WHEELER_DECLARATION_REQUIRED",
+                    "Confirm you operate a two-wheeler delivery vehicle (max 50 kg payload)."
+            );
+        }
+
+        String fullName = trimToNull(request.fullName());
+        String phone = trimToNull(request.phoneE164());
+        String operatingCity = trimToNull(request.operatingCity());
+        String preferredLanguage = trimToNull(request.preferredLanguage());
+
+        if (fullName == null || fullName.length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FULL_NAME", "Full name must be at least 2 characters.");
+        }
+        if (phone == null || !phone.matches("^\\+91[6-9]\\d{9}$")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHONE", "Phone number must be in Indian E.164 format (+91XXXXXXXXXX).");
+        }
+        if (operatingCity == null || !SUPPORTED_CITY.equalsIgnoreCase(operatingCity)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNSUPPORTED_CITY", "Operating city must be Bengaluru.");
+        }
+
+        List<String> normalizedZones = request.serviceAreas() != null && !request.serviceAreas().isEmpty()
+                ? normalizeServiceZones(request.serviceAreas())
+                : List.of();
+
+        List<String> accountStatuses = jdbc.query(
+                "SELECT account_status::TEXT FROM public.profiles WHERE id = ? FOR UPDATE",
+                (rs, i) -> rs.getString(1),
+                authenticatedUserId
+        );
+        if (accountStatuses.isEmpty()) {
+            throw new ResourceNotFoundException("User profile not found for authenticated user.");
+        }
+        if (!"ACTIVE".equals(accountStatuses.getFirst())) {
+            throw new ForbiddenException("Account must be ACTIVE before applying as a driver.");
+        }
+
+        try {
+            jdbc.update(
+                    "UPDATE public.profiles SET full_name = ?, phone = ? WHERE id = ?",
+                    fullName,
+                    phone,
+                    authenticatedUserId
+            );
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "PHONE_ALREADY_IN_USE",
+                    "Phone number is already registered to another account."
+            );
+        }
+
+        List<UUID> existingDriverIds = jdbc.query(
+                "SELECT id FROM public.driver_profiles WHERE user_id = ? FOR UPDATE",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                authenticatedUserId
+        );
+
+        String zonesCsv = String.join(",", normalizedZones);
+        if (existingDriverIds.isEmpty()) {
+            jdbc.update(
+                    "INSERT INTO public.driver_profiles (" +
+                            "user_id, operating_city, preferred_language, kyc_status, availability_status, " +
+                            "service_areas, service_radius_km, is_active, cash_due_inr, cash_due_limit_inr, cash_jobs_blocked" +
+                            ") VALUES (?, ?, COALESCE(?, ?), 'NOT_SUBMITTED'::public.kyc_status, 'OFFLINE'::public.driver_availability, " +
+                            "COALESCE(string_to_array(NULLIF(?, ''), ','), '{}'::text[]), 5, TRUE, 0.00, 1500.00, FALSE)",
+                    authenticatedUserId,
+                    SUPPORTED_CITY,
+                    preferredLanguage,
+                    DEFAULT_LANGUAGE,
+                    zonesCsv
+            );
+        } else {
+            jdbc.update(
+                    "UPDATE public.driver_profiles " +
+                            "SET operating_city = ?, " +
+                            "preferred_language = COALESCE(?, preferred_language, ?), " +
+                            "service_areas = CASE " +
+                            "    WHEN cardinality(service_areas) = 0 AND NULLIF(?, '') IS NOT NULL " +
+                            "    THEN string_to_array(?, ',') " +
+                            "    ELSE service_areas " +
+                            "END " +
+                            "WHERE id = ?",
+                    SUPPORTED_CITY,
+                    preferredLanguage,
+                    DEFAULT_LANGUAGE,
+                    zonesCsv,
+                    zonesCsv,
+                    existingDriverIds.getFirst()
+            );
+        }
+
+        jdbc.update(
+                "INSERT INTO public.user_roles (user_id, role, assigned_by) " +
+                        "VALUES (?, 'DRIVER'::public.app_role, ?) " +
+                        "ON CONFLICT (user_id, role) DO NOTHING",
+                authenticatedUserId,
+                authenticatedUserId
+        );
+
         return loadProfileByUserId(authenticatedUserId);
+    }
+
+    @Override
+    @Transactional
+    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
+        DriverPortalProfileResponse profile = loadProfileByUserId(authenticatedUserId);
+        if (!"APPROVED".equals(profile.kycStatus()) && "ONLINE".equals(profile.availabilityStatus())) {
+            jdbc.update(
+                    "UPDATE public.driver_profiles " +
+                            "SET availability_status = 'OFFLINE'::public.driver_availability " +
+                            "WHERE id = ?",
+                    profile.id()
+            );
+            return new DriverPortalProfileResponse(
+                    profile.id(),
+                    profile.profileId(),
+                    profile.fullName(),
+                    profile.email(),
+                    profile.phoneE164(),
+                    profile.emergencyContact(),
+                    profile.operatingCity(),
+                    profile.preferredLanguage(),
+                    profile.role(),
+                    profile.accountStatus(),
+                    profile.kycStatus(),
+                    profile.licenseNumber(),
+                    profile.licenseExpiryDate(),
+                    "OFFLINE",
+                    profile.ratingAvg(),
+                    profile.completedTripsCount(),
+                    profile.serviceAreas(),
+                    profile.serviceRadiusKm(),
+                    profile.cashDueInr(),
+                    profile.cashDueLimitInr(),
+                    profile.cashJobsBlocked(),
+                    profile.bankDetails()
+            );
+        }
+        return profile;
     }
 
     @Override

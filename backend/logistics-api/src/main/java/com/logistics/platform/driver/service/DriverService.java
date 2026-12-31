@@ -108,6 +108,7 @@ public class DriverService {
         driver.setOperatingCity(request.operatingCity().trim());
         if (driver.getKycStatus() != KycStatus.APPROVED) {
             driver.setKycStatus(KycStatus.PENDING);
+            driver.setAvailabilityStatus(DriverAvailability.OFFLINE);
         }
 
         return mapper.toProfileResponse(requireDriverRepository().save(driver), profile);

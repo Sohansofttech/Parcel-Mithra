@@ -422,13 +422,26 @@ export function DriverProfilePage() {
                 Bank &amp; Weekly Payout Details
               </h3>
             </div>
-            <KycStatusBadge
-              status={
-                profile?.bankDetails?.verificationStatus ||
-                KYC_STATUS.NOT_SUBMITTED
-              }
-            />
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500">Verification:</span>
+              <KycStatusBadge
+                status={
+                  profile?.bankDetails?.verificationStatus ||
+                  KYC_STATUS.NOT_SUBMITTED
+                }
+              />
+            </div>
           </div>
+          {profile?.bankDetails?.verificationStatus === KYC_STATUS.PENDING && (
+            <p className="rounded-lg border border-amber-200 bg-signal-50 px-3 py-2 text-xs text-amber-950">
+              Your payout bank account is pending operations verification. Weekly bank settlements begin once approved.
+            </p>
+          )}
+          {profile?.bankDetails?.verificationStatus === KYC_STATUS.REJECTED && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              Bank verification was rejected. Please verify your account number and IFSC code and save again.
+            </p>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <TextInput

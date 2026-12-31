@@ -80,6 +80,10 @@ export function DriverLocationDeniedBanner({
   permissionState = 'denied',
   onRequestPermission,
   isRequesting = false,
+  isDriverOnline = false,
+  isOffline = false,
+  onGoOffline,
+  updatingAvailability = false,
   className = '',
 }) {
   if (permissionState !== 'denied' && permissionState !== 'unsupported') {
@@ -102,27 +106,45 @@ export function DriverLocationDeniedBanner({
           <p className="font-semibold">
             {isUnsupported
               ? 'Browser geolocation is unavailable'
-              : 'Location permission denied'}
+              : isDriverOnline
+                ? 'Location permission denied while ONLINE'
+                : 'Location permission denied'}
           </p>
           <p className="mt-0.5 text-amber-800">
             {isUnsupported
               ? 'This browser cannot share device GPS coordinates. Use a GPS-capable mobile or desktop browser for live dispatch.'
-              : 'Allow browser location access in site settings so PARCEL MITHRA can verify your live Bengaluru pickup zone without estimating fake coordinates.'}
+              : isDriverOnline
+                ? 'Live GPS access was revoked while you are ONLINE. Re-enable location access in browser settings or switch OFFLINE until GPS is restored.'
+                : 'Allow browser location access in site settings so PARCEL MITHRA can verify your live Bengaluru pickup zone without estimating fake coordinates.'}
           </p>
         </div>
       </div>
-      {!isUnsupported && typeof onRequestPermission === 'function' && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onRequestPermission}
-          disabled={isRequesting}
-          className="border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
-        >
-          {isRequesting ? 'Checking…' : 'Check Location Access'}
-        </Button>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {!isUnsupported && typeof onRequestPermission === 'function' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRequestPermission}
+            disabled={isRequesting}
+            className="border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+          >
+            {isRequesting ? 'Checking…' : 'Check Location Access'}
+          </Button>
+        )}
+        {isDriverOnline && typeof onGoOffline === 'function' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onGoOffline}
+            disabled={isOffline || updatingAvailability}
+            className="border-rose-300 bg-white text-rose-800 hover:bg-rose-50"
+          >
+            {updatingAvailability ? 'Switching…' : 'Switch Offline'}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -155,19 +177,25 @@ export function DriverTrackingNoticeBanner({
   isTracking = false,
   isOffline = false,
   lastLocationAt = null,
+  gpsSyncStatus = 'idle',
+  lastGpsSyncedAt = null,
+  gpsSyncError = null,
+  onRetryGpsSync,
   className = '',
 }) {
   if (!isTracking) {
     return null;
   }
 
-  const formattedTime = lastLocationAt
-    ? new Date(lastLocationAt).toLocaleTimeString('en-IN', {
+  const effectiveTimestamp = lastGpsSyncedAt || lastLocationAt;
+  const formattedTime = effectiveTimestamp
+    ? new Date(effectiveTimestamp).toLocaleTimeString('en-IN', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
       })
     : null;
+  const hasSyncError = !isOffline && gpsSyncStatus === 'error';
 
   return (
     <div
@@ -175,7 +203,7 @@ export function DriverTrackingNoticeBanner({
       aria-live="polite"
       className={cn(
         'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs',
-        isOffline
+        isOffline || hasSyncError
           ? 'border-amber-300 bg-signal-50 text-amber-950'
           : 'border-emerald-200 bg-emerald-50 text-emerald-950',
         className
@@ -185,7 +213,7 @@ export function DriverTrackingNoticeBanner({
         <Radio
           className={cn(
             'h-4 w-4 shrink-0',
-            isOffline ? 'text-signal-600' : 'text-emerald-600'
+            isOffline || hasSyncError ? 'text-signal-600' : 'text-emerald-600'
           )}
         />
         <span>
@@ -193,8 +221,13 @@ export function DriverTrackingNoticeBanner({
             <>
               <strong>Tracking paused (offline)</strong> —{' '}
               {formattedTime
-                ? `Last known GPS sync at ${formattedTime}. Reconnecting…`
+                ? `Last known GPS sync at ${formattedTime}. Reconnecting and queuing coordinates…`
                 : 'Waiting for internet to reconnect…'}
+            </>
+          ) : hasSyncError ? (
+            <>
+              <strong>Tracking is on</strong> — GPS telemetry upload failed (
+              {gpsSyncError || 'network error'}). Retry to sync trip coordinates.
             </>
           ) : (
             <>
@@ -206,6 +239,18 @@ export function DriverTrackingNoticeBanner({
           )}
         </span>
       </div>
+      {hasSyncError && typeof onRetryGpsSync === 'function' && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetryGpsSync}
+          className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Retry GPS Sync
+        </Button>
+      )}
     </div>
   );
 }

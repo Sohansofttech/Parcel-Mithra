@@ -1,7 +1,9 @@
 package com.logistics.platform;
 
 import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.driver.dto.ApplyDriverRequest;
 import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
@@ -51,6 +53,50 @@ class PostgresDriverProfileServiceTest {
     }
 
     @Test
+    void applyAsDriverCreatesNotSubmittedProfileAndGrantsDriverRole() throws Exception {
+        when(jdbc.query(contains("SELECT account_status::TEXT FROM public.profiles"), anyRowMapper(), eq(userId)))
+                .thenReturn(List.of("ACTIVE"));
+        when(jdbc.query(contains("SELECT id FROM public.driver_profiles WHERE user_id = ? FOR UPDATE"), anyRowMapper(), eq(userId)))
+                .thenReturn(List.of());
+        stubLoadedProfile("NOT_SUBMITTED", "OFFLINE", null);
+
+        ApplyDriverRequest request = new ApplyDriverRequest(
+                "Karthik Gowda",
+                "+919845012345",
+                "Bengaluru",
+                "English / Kannada",
+                List.of("Indiranagar", "Koramangala"),
+                true
+        );
+
+        DriverPortalProfileResponse result = service.applyAsDriver(userId, request);
+
+        assertEquals(driverId, result.id());
+        assertEquals("NOT_SUBMITTED", result.kycStatus());
+        assertEquals("OFFLINE", result.availabilityStatus());
+        verify(jdbc).update(contains("INSERT INTO public.driver_profiles"),
+                eq(userId), eq("Bengaluru"), eq("English / Kannada"), eq("English / Kannada"), eq("Indiranagar,Koramangala"));
+        verify(jdbc).update(contains("INSERT INTO public.user_roles"), eq(userId), eq(userId));
+    }
+
+    @Test
+    void applyAsDriverRejectsSuspendedAccount() {
+        when(jdbc.query(contains("SELECT account_status::TEXT FROM public.profiles"), anyRowMapper(), eq(userId)))
+                .thenReturn(List.of("SUSPENDED"));
+
+        ApplyDriverRequest request = new ApplyDriverRequest(
+                "Karthik Gowda",
+                "+919845012345",
+                "Bengaluru",
+                "English / Kannada",
+                List.of("Indiranagar"),
+                true
+        );
+
+        assertThrows(ForbiddenException.class, () -> service.applyAsDriver(userId, request));
+    }
+
+    @Test
     void getProfileThrowsNotFoundWhenDriverMissing() {
         when(jdbc.query(contains("FROM public.driver_profiles dp"), anyRowMapper(), eq(userId)))
                 .thenReturn(List.of());
@@ -74,6 +120,20 @@ class PostgresDriverProfileServiceTest {
         assertNotNull(profile.bankDetails());
         assertEquals("XXXXXXXX7412", profile.bankDetails().accountNumberMasked());
         assertEquals("PENDING", profile.bankDetails().verificationStatus());
+    }
+
+    @Test
+    void getProfileNormalizesOnlinePendingDriverToOffline() throws Exception {
+        stubLoadedProfile("PENDING", "ONLINE", "PENDING");
+
+        DriverPortalProfileResponse profile = service.getProfile(userId);
+
+        assertEquals("PENDING", profile.kycStatus());
+        assertEquals("OFFLINE", profile.availabilityStatus());
+        verify(jdbc).update(
+                contains("SET availability_status = 'OFFLINE'::public.driver_availability"),
+                eq(driverId)
+        );
     }
 
     @Test
