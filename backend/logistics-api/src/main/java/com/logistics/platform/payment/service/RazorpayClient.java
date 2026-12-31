@@ -84,7 +84,7 @@ public class RazorpayClient {
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("Razorpay create order failed (status={})", response.statusCode());
+                logSanitizedFailure("create order", response.statusCode(), response.body());
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "RAZORPAY_ORDER_FAILED",
                         "Unable to create payment order right now. Please try again.");
             }
@@ -186,5 +186,24 @@ public class RazorpayClient {
     private static String basicAuth(String user, String password) {
         String token = Base64.getEncoder().encodeToString((user + ":" + password).getBytes(StandardCharsets.UTF_8));
         return "Basic " + token;
+    }
+
+    private void logSanitizedFailure(String operation, int statusCode, String responseBody) {
+        String errorCode = "";
+        String description = "";
+        if (responseBody != null && !responseBody.isBlank()) {
+            try {
+                JsonNode errorNode = objectMapper.readTree(responseBody).path("error");
+                errorCode = errorNode.path("code").asText("");
+                description = errorNode.path("description").asText("");
+            } catch (IOException ignored) {
+                // Non-JSON error body; keep sanitized fields empty.
+            }
+        }
+        log.warn("Razorpay {} failed (status={}, errorCode={}, description={})",
+                operation,
+                statusCode,
+                errorCode.isBlank() ? "UNKNOWN" : errorCode,
+                description.isBlank() ? "none" : description);
     }
 }

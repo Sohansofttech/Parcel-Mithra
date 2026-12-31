@@ -108,6 +108,7 @@ export function CustomerBookPage() {
   const [goodsDescription, setGoodsDescription] = useState('Parcel delivery');
   const [estimatedWeightKg, setEstimatedWeightKg] = useState('2.5');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
+  const [pendingBooking, setPendingBooking] = useState(null);
   const [paymentStatus, setPaymentStatus] = useState('PENDING');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -182,6 +183,7 @@ export function CustomerBookPage() {
         distanceKmOverride: routeMetrics?.distanceKm,
       });
       setQuote(res.data);
+      setPendingBooking(null);
       setQuoteDemo(res.isDemo);
       setStep(nextStep);
     } catch (err) {
@@ -213,37 +215,45 @@ export function CustomerBookPage() {
     setBusy(true);
     setError('');
     try {
-      const res = await customerBookingService.createBooking(
-        {
-          quoteId: quote.quoteId,
-          vehicleCategory,
-          pickup: {
-            addressLine: pickup.addressLine.trim(),
-            landmark: pickup.landmark?.trim() || null,
-            contactName: pickup.contactName.trim(),
-            contactPhone: pickup.contactPhone.trim(),
-            latitude: Number(pickup.latitude),
-            longitude: Number(pickup.longitude),
-            googlePlaceId: pickup.googlePlaceId || null,
-          },
-          drop: {
-            addressLine: drop.addressLine.trim(),
-            landmark: drop.landmark?.trim() || null,
-            contactName: drop.contactName.trim(),
-            contactPhone: drop.contactPhone.trim(),
-            latitude: Number(drop.latitude),
-            longitude: Number(drop.longitude),
-            googlePlaceId: drop.googlePlaceId || null,
-          },
-          goodsDescription: goodsDescription.trim(),
-          estimatedWeightKg: Number(estimatedWeightKg),
-          idempotencyKey: `pm-${Date.now()}`,
-          paymentStatus: payMode === 'DEMO_PAY' ? 'PAID' : 'PENDING',
-        },
-        quote
-      );
+      let booking =
+        pendingBooking && pendingBooking.priceQuoteId === quote.quoteId
+          ? pendingBooking
+          : null;
 
-      const booking = res.data;
+      if (!booking) {
+        const res = await customerBookingService.createBooking(
+          {
+            quoteId: quote.quoteId,
+            vehicleCategory,
+            pickup: {
+              addressLine: pickup.addressLine.trim(),
+              landmark: pickup.landmark?.trim() || null,
+              contactName: pickup.contactName.trim(),
+              contactPhone: pickup.contactPhone.trim(),
+              latitude: Number(pickup.latitude),
+              longitude: Number(pickup.longitude),
+              googlePlaceId: pickup.googlePlaceId || null,
+            },
+            drop: {
+              addressLine: drop.addressLine.trim(),
+              landmark: drop.landmark?.trim() || null,
+              contactName: drop.contactName.trim(),
+              contactPhone: drop.contactPhone.trim(),
+              latitude: Number(drop.latitude),
+              longitude: Number(drop.longitude),
+              googlePlaceId: drop.googlePlaceId || null,
+            },
+            goodsDescription: goodsDescription.trim(),
+            estimatedWeightKg: Number(estimatedWeightKg),
+            idempotencyKey: quote?.quoteId ? `pm-${quote.quoteId}` : `pm-${Date.now()}`,
+            paymentStatus: payMode === 'DEMO_PAY' ? 'PAID' : 'PENDING',
+          },
+          quote
+        );
+
+        booking = { ...res.data, priceQuoteId: quote.quoteId };
+        setPendingBooking(booking);
+      }
 
       if (payMode === 'RAZORPAY') {
         if (isLocalPreview || booking?.bookingId?.startsWith('demo-')) {
@@ -254,6 +264,7 @@ export function CustomerBookPage() {
           });
           setPaymentStatus('DEMO_SIMULATED');
           setConfirmedBooking({ ...booking, isDemo: true });
+          setPendingBooking(null);
           setStep(9);
           await refreshAll();
           return;
@@ -276,6 +287,7 @@ export function CustomerBookPage() {
               description: `INR ${Number(quote.estimatedTotalInr).toFixed(2)} verified for ${booking.bookingNumber}.`,
             });
             setConfirmedBooking(booking);
+            setPendingBooking(null);
             setStep(9);
             await refreshAll();
           },
@@ -290,6 +302,7 @@ export function CustomerBookPage() {
               description: payErr.message || 'Razorpay payment could not be completed.',
             });
             setError(payErr.message || 'Payment failed.');
+            setBusy(false);
           },
         });
         return;
@@ -311,6 +324,7 @@ export function CustomerBookPage() {
         description: `Booking ${booking.bookingNumber} created (${booking.estimatedDistanceKm} km).`,
       });
       setConfirmedBooking(booking);
+      setPendingBooking(null);
       setStep(9);
       await refreshAll();
     } catch (err) {

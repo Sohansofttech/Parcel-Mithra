@@ -529,7 +529,7 @@ public class AppIntegrationProperties {
         }
 
         public void setKeyId(String keyId) {
-            this.keyId = keyId != null ? keyId.trim() : "";
+            this.keyId = normalizeConfigValue(keyId);
         }
 
         public String getKeySecret() {
@@ -537,7 +537,7 @@ public class AppIntegrationProperties {
         }
 
         public void setKeySecret(String keySecret) {
-            this.keySecret = keySecret != null ? keySecret.trim() : "";
+            this.keySecret = normalizeConfigValue(keySecret);
         }
 
         public String getWebhookSecret() {
@@ -545,7 +545,7 @@ public class AppIntegrationProperties {
         }
 
         public void setWebhookSecret(String webhookSecret) {
-            this.webhookSecret = webhookSecret != null ? webhookSecret.trim() : "";
+            this.webhookSecret = normalizeConfigValue(webhookSecret);
         }
 
         public String getMode() {

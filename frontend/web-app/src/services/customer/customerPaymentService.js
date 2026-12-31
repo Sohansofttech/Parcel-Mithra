@@ -64,7 +64,7 @@ export const customerPaymentService = {
         isPreview: true,
       };
     }
-    const { data } = await apiClient.get('/payments');
+    const { data } = await apiClient.get('/payments/my');
     return { data: data?.data ?? data ?? [], isDemo: false };
   },
 
