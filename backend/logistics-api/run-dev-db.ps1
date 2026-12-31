@@ -26,8 +26,15 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
     Set-Item -Path "Env:$name" -Value $value
 }
 
+Write-Host ("Supabase environment presence: SUPABASE_URL={0}, SUPABASE_SERVICE_ROLE_KEY={1}" -f `
+    (-not [string]::IsNullOrWhiteSpace($env:SUPABASE_URL)), `
+    (-not [string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)))
+
 $env:SPRING_PROFILES_ACTIVE = 'dev-db'
 $env:LOCAL_SUPER_ADMIN_PREVIEW_ENABLED = 'true'
+$env:AUTH_DEV_TEST_SHARED_PORTALS_ENABLED = 'true'
+$env:AUTH_DEV_TEST_SHARED_PORTAL_PHONE = '8884176048'
+$env:SERVER_ADDRESS = '127.0.0.1'
 $env:SERVER_PORT = "$Port"
 
 Set-Location $projectDirectory

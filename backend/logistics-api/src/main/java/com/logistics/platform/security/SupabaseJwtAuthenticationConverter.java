@@ -1,6 +1,7 @@
 package com.logistics.platform.security;
 
 import com.logistics.platform.common.constants.RoleName;
+import com.logistics.platform.auth.service.PortalAccessPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.convert.converter.Converter;
@@ -47,13 +48,19 @@ public class SupabaseJwtAuthenticationConverter implements Converter<Jwt, Abstra
             "  AND p.account_status = 'ACTIVE'::public.account_status";
 
     private final JdbcTemplate jdbcTemplate;
+    private final PortalAccessPolicy portalAccessPolicy;
 
     public SupabaseJwtAuthenticationConverter() {
-        this.jdbcTemplate = null;
+        this(null, null);
     }
 
     public SupabaseJwtAuthenticationConverter(DataSource dataSource) {
+        this(dataSource, null);
+    }
+
+    public SupabaseJwtAuthenticationConverter(DataSource dataSource, PortalAccessPolicy portalAccessPolicy) {
         this.jdbcTemplate = dataSource != null ? new JdbcTemplate(dataSource) : null;
+        this.portalAccessPolicy = portalAccessPolicy;
     }
 
     @Override
@@ -61,7 +68,43 @@ public class SupabaseJwtAuthenticationConverter implements Converter<Jwt, Abstra
         Collection<GrantedAuthority> authorities = jdbcTemplate != null
                 ? extractAuthoritiesFromDatabase(jwt)
                 : extractAuthoritiesFromJwtClaims(jwt);
+        if (jdbcTemplate != null && isDevTestOtpPortalSession(jwt)) {
+            List<GrantedAuthority> withDevPortalRole = new ArrayList<>(authorities);
+            addIfKnownRole(withDevPortalRole, resolveRoleClaim(jwt));
+            authorities = withDevPortalRole;
+        }
         return new JwtAuthenticationToken(jwt, authorities, jwt.getSubject());
+    }
+
+    private boolean isDevTestOtpPortalSession(Jwt jwt) {
+        if (portalAccessPolicy == null) return false;
+        String issuer = jwt.getClaimAsString("iss");
+        if (issuer == null || !portalAccessPolicy.isInternalOtpIssuer(issuer)) {
+            return false;
+        }
+        Object metadata = jwt.getClaims().get("app_metadata");
+        if (!(metadata instanceof Map<?, ?> map) || !"mobile_otp".equals(map.get("provider"))) {
+            return false;
+        }
+        String phone = jwt.getClaimAsString("phone");
+        if (!portalAccessPolicy.isDevTestSharedPortalPhone(phone)) return false;
+        try {
+            UUID userId = UUID.fromString(jwt.getSubject());
+            String digits = phone.replaceAll("\\D", "");
+            String lastTen = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+            Boolean activeAndMatches = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = ? " +
+                    "AND account_status = 'ACTIVE'::public.account_status " +
+                    "AND right(regexp_replace(COALESCE(phone, ''), '\\D', '', 'g'), 10) = ?)",
+                    Boolean.class,
+                    userId,
+                    lastTen
+            );
+            return Boolean.TRUE.equals(activeAndMatches);
+        } catch (IllegalArgumentException | DataAccessException ex) {
+            log.warn("Dev-test OTP portal check skipped ({}): {}", ex.getClass().getSimpleName(), "profile/phone verification failed");
+            return false;
+        }
     }
 
     private Collection<GrantedAuthority> extractAuthoritiesFromDatabase(Jwt jwt) {
@@ -109,7 +152,10 @@ public class SupabaseJwtAuthenticationConverter implements Converter<Jwt, Abstra
         String normalized = rawRole.trim().toUpperCase(Locale.ROOT);
         for (RoleName role : RoleName.values()) {
             if (role.name().equals(normalized)) {
-                authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+                String authority = "ROLE_" + role.name();
+                if (authorities.stream().noneMatch(a -> authority.equals(a.getAuthority()))) {
+                    authorities.add(new SimpleGrantedAuthority(authority));
+                }
                 break;
             }
         }

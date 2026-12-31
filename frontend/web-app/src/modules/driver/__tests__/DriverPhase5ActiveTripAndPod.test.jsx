@@ -262,6 +262,9 @@ describe('Driver Phase 5 — Active Trip Workflow & Proof of Delivery', () => {
       await screen.findByText(/Proof of Delivery \(POD\)/i)
     ).toBeInTheDocument();
     expect(
+      screen.getByRole('button', { name: /Verify Delivery OTP/i })
+    ).toBeInTheDocument();
+    expect(
       screen.queryByRole('button', { name: /Cancel Trip/i })
     ).not.toBeInTheDocument();
 

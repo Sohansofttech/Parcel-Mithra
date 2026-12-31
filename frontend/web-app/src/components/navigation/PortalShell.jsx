@@ -1,5 +1,6 @@
-import { NavLink, Link, useNavigate } from 'react-router-dom';
-import { LogOut, Settings } from 'lucide-react';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { ChevronDown, LogOut, Menu, Settings, X } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import {
@@ -20,6 +21,7 @@ export function PortalShell({
   portalName,
   roleLabel,
   navItems,
+  navGroups,
   settingsPath,
   tone = 'light',
   accentBadge = 'Foundation Shell',
@@ -30,10 +32,23 @@ export function PortalShell({
   const { user, isAuthenticated, role, signOut } = useAuth();
   const isDark = tone === 'dark';
   const navigate = useNavigate();
+  const location = useLocation();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState(() => {
+    const initial = {};
+    if (Array.isArray(navGroups)) {
+      navGroups.forEach((g) => { initial[g.key] = true; });
+    }
+    return initial;
+  });
 
   const handleSignOut = async () => {
     await signOut();
     navigate(ROUTES.LOGIN, { replace: true });
+  };
+
+  const toggleGroup = (key) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const isLocalAdminDashboardPreview =
@@ -52,60 +67,127 @@ export function PortalShell({
         ? 'LOCAL DEMO MODE'
         : accentBadge;
 
+  const renderLink = ({ to, label, icon: Icon, end }) => (
+    <NavLink
+      key={to}
+      to={to}
+      end={end}
+      onClick={() => setMobileOpen(false)}
+      className={({ isActive }) =>
+        cn(
+          'inline-flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition lg:w-full',
+          isActive
+            ? isDark
+              ? 'bg-brand-600 text-white shadow-sm'
+              : 'bg-brand-50 text-brand-700'
+            : isDark
+              ? 'text-slate-300 hover:bg-brand-900 hover:text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-brand-900'
+        )
+      }
+    >
+      {Icon && <Icon className="h-4 w-4 shrink-0" />}
+      <span className="truncate">{label}</span>
+    </NavLink>
+  );
+
+  const hasGroups = Array.isArray(navGroups) && navGroups.length > 0;
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
+      {/* Mobile backdrop */}
+      {hasGroups && mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       <aside
         className={cn(
-          'flex w-full flex-col border-b lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r',
-          stickySidebar && 'lg:sticky lg:top-0 lg:h-screen',
+          'flex flex-col border-b lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r',
+          hasGroups
+            ? cn(
+                'fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 lg:static lg:translate-x-0',
+                mobileOpen
+                  ? 'visible translate-x-0'
+                  : 'invisible pointer-events-none -translate-x-full lg:visible lg:pointer-events-auto'
+              )
+            : 'w-full',
+          (stickySidebar || hasGroups) && 'lg:sticky lg:top-0 lg:h-screen',
           isDark
             ? 'border-brand-800/60 bg-brand-950 text-slate-200'
             : 'border-slate-200 bg-white text-slate-800'
         )}
       >
-        <div className="flex items-center justify-between px-5 py-4 lg:block">
-          <Link to="/" className="inline-flex">
-            <BrandMark tone={isDark ? 'light' : 'dark'} />
+        <div className="flex items-center justify-between overflow-hidden px-4 py-4 lg:block lg:px-5">
+          <Link to="/" className="inline-flex max-w-full overflow-hidden">
+            <BrandMark
+              tone={isDark ? 'light' : 'dark'}
+              size="sm"
+              subtitle={isDark ? 'COMMAND CENTRE' : undefined}
+            />
           </Link>
-          <div className="mt-0 lg:mt-4">
+          <div className="flex items-center gap-2 lg:mt-4">
             <StatusBadge tone={isDark ? 'info' : 'neutral'}>{roleLabel}</StatusBadge>
+            {hasGroups && (
+              <button
+                type="button"
+                aria-label="Close sidebar"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-brand-900 lg:hidden"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
         <nav
           aria-label={`${portalName} navigation`}
           className={cn(
-            'flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2',
-            stickySidebar && 'lg:overflow-y-auto'
+            hasGroups
+              ? 'flex-1 space-y-2 overflow-y-auto px-3 py-2'
+              : 'flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:px-3 lg:py-2',
+            stickySidebar && !hasGroups && 'lg:overflow-y-auto'
           )}
         >
-          {navItems.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition',
-                  isActive
-                    ? isDark
-                      ? 'bg-brand-600 text-white shadow-sm'
-                      : 'bg-brand-50 text-brand-700'
-                    : isDark
-                      ? 'text-slate-300 hover:bg-brand-900 hover:text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-brand-900'
-                )
-              }
-            >
-              {Icon && <Icon className="h-4 w-4" />}
-              <span>{label}</span>
-            </NavLink>
-          ))}
+          {hasGroups
+            ? navGroups.map((group) => {
+                const isOpen = openGroups[group.key] !== false;
+                const groupActive = group.items.some((i) => location.pathname.startsWith(i.to));
+                return (
+                  <div key={group.key} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group.key)}
+                      aria-expanded={isOpen}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition',
+                        isDark
+                          ? groupActive
+                            ? 'text-blue-300'
+                            : 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-500 hover:text-slate-800'
+                      )}
+                    >
+                      <span>{group.label}</span>
+                      <ChevronDown
+                        className={cn('h-3.5 w-3.5 transition-transform', isOpen ? 'rotate-0' : '-rotate-90')}
+                      />
+                    </button>
+                    {isOpen && <div className="space-y-0.5 pl-0.5">{group.items.map(renderLink)}</div>}
+                  </div>
+                );
+              })
+            : (navItems || []).map(renderLink)}
         </nav>
 
         <div
           className={cn(
-            'hidden space-y-2.5 border-t px-5 py-4 text-xs lg:block',
+            'space-y-2.5 border-t px-5 py-4 text-xs',
+            !hasGroups && 'hidden lg:block',
             isDark ? 'border-brand-800/60 text-slate-400' : 'border-slate-200 text-slate-500'
           )}
         >
@@ -142,19 +224,31 @@ export function PortalShell({
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-4">
-          <div>
-            <h1 className="font-display text-lg font-bold text-brand-900">{portalName}</h1>
-            <p className="text-xs text-slate-500">
-              {isAuthenticated && user?.email
-                ? `Signed in as ${user.email}`
-                : isLocalAdminDashboardPreview
-                ? 'Local dashboard preview · Live data and privileged operations require an authenticated SUPER_ADMIN session.'
-                : IS_DEV_DIRECT_PORTAL_MODE
-                ? 'Local development direct navigation · Protected backend APIs remain secured.'
-                : 'Role-based portal workspace · Protected backend APIs validate JWT.'}
-            </p>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            {hasGroups && (
+              <button
+                type="button"
+                aria-label="Open menu"
+                onClick={() => setMobileOpen(true)}
+                className="rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+            )}
+            <div>
+              <h1 className="font-display text-lg font-bold text-brand-900">{portalName}</h1>
+              <p className="text-xs text-slate-500">
+                {isAuthenticated && user?.email
+                  ? `Signed in as ${user.email}`
+                  : isLocalAdminDashboardPreview
+                  ? 'Local dashboard preview · Live data and privileged operations require an authenticated SUPER_ADMIN session.'
+                  : IS_DEV_DIRECT_PORTAL_MODE
+                  ? 'Local development direct navigation · Protected backend APIs remain secured.'
+                  : 'Role-based portal workspace · Protected backend APIs validate JWT.'}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {showPortalSwitcher && (
@@ -190,7 +284,7 @@ export function PortalShell({
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6">{children}</main>
 
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-between gap-2">

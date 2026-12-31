@@ -10,6 +10,15 @@ export function formatErrorMessage(error) {
     return 'Protected backend data is unavailable in unauthenticated local development mode.';
   }
   const apiMessage = error.response?.data?.message;
+  const reqPath = error.config?.url || '';
+  if (error.response?.status === 404) {
+    return apiMessage
+      ? `${apiMessage}${reqPath ? ` (${reqPath})` : ''} — confirm the latest Spring Boot backend is running.`
+      : `Endpoint not found${reqPath ? ` (${reqPath})` : ''}. Confirm the latest Spring Boot backend is running.`;
+  }
+  if (error.response?.status === 405) {
+    return apiMessage || `HTTP method not allowed${reqPath ? ` (${reqPath})` : ''}.`;
+  }
   if (apiMessage) return apiMessage;
   if (error.response?.status === 401) {
     return 'Authentication required. Please sign in with a valid account.';

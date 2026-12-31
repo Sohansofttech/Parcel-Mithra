@@ -1,7 +1,10 @@
 package com.logistics.platform;
 
+import com.logistics.platform.auth.service.PortalAccessPolicy;
+import com.logistics.platform.config.AppIntegrationProperties;
 import com.logistics.platform.security.SupabaseJwtAuthenticationConverter;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -127,5 +130,31 @@ class SupabaseJwtAuthenticationConverterTest {
         ));
 
         assertThat(auth.getAuthorities()).isEmpty();
+    }
+
+    @Test
+    void handlesNonUrlParcelMithraOtpIssuerWithoutCrashingWhenDataSourceIsPresent() throws Exception {
+        AppIntegrationProperties properties = new AppIntegrationProperties();
+        properties.getAuth().setJwtIssuer("parcel-mithra-api");
+        properties.getAuth().setDevTestSharedPortalsEnabled(false);
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("dev-db");
+        PortalAccessPolicy policy = new PortalAccessPolicy(properties, env);
+
+        SupabaseJwtAuthenticationConverter converter =
+                new SupabaseJwtAuthenticationConverter(dataSourceReturningRoles(List.of("SUPER_ADMIN")), policy);
+
+        AbstractAuthenticationToken auth = converter.convert(jwt(
+                UUID.randomUUID().toString(),
+                Map.of(
+                        "iss", "parcel-mithra-api",
+                        "user_role", "SUPER_ADMIN",
+                        "app_metadata", Map.of("role", "SUPER_ADMIN", "provider", "mobile_otp")
+                )
+        ));
+
+        assertThat(auth.getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_SUPER_ADMIN");
     }
 }

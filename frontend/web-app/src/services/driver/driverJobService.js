@@ -58,6 +58,18 @@ export async function transitionTripStatus(tripId, nextStatus, metadata = {}) {
   });
 }
 
+export async function verifyDeliveryOtp(tripId, otp) {
+  if (!tripId) {
+    throw new Error('Trip ID is required.');
+  }
+  if (!/^\d{6}$/.test(String(otp || '').trim())) {
+    throw new Error('Enter the 6-digit Delivery Completion OTP from the customer.');
+  }
+  return runDriverService({
+    liveRequest: () => apiClient.post(`/driver/trips/${tripId}/verify-delivery-otp`, { otp: String(otp).trim() }),
+  });
+}
+
 function dataUrlToPngBlob(dataUrl) {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx < 0) {

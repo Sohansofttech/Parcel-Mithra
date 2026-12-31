@@ -10,12 +10,15 @@ import com.logistics.platform.booking.dto.BookingResponse.BookingStopView;
 import com.logistics.platform.booking.dto.BookingResponse.FareBreakdownView;
 import com.logistics.platform.booking.dto.BookingStopRequest;
 import com.logistics.platform.booking.dto.CreateBookingRequest;
+import com.logistics.platform.booking.dto.CustomerBookingTrackingDto;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.common.response.PageResponse;
+import com.logistics.platform.dispatch.service.DispatchService;
+import com.logistics.platform.notification.service.CustomerNotificationService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,14 +62,24 @@ public class PostgresBookingService implements BookingService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper responseMapper;
     private final ObjectMapper canonicalHashMapper;
+    private final DispatchService dispatchService;
 
     public PostgresBookingService(DataSource dataSource, ObjectMapper objectMapper) {
-        this(new JdbcTemplate(dataSource), objectMapper);
+        this(new JdbcTemplate(dataSource), objectMapper, null);
+    }
+
+    public PostgresBookingService(DataSource dataSource, ObjectMapper objectMapper, DispatchService dispatchService) {
+        this(new JdbcTemplate(dataSource), objectMapper, dispatchService);
     }
 
     public PostgresBookingService(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        this(jdbc, objectMapper, null);
+    }
+
+    public PostgresBookingService(JdbcTemplate jdbc, ObjectMapper objectMapper, DispatchService dispatchService) {
         this.jdbc = jdbc;
         this.responseMapper = objectMapper;
+        this.dispatchService = dispatchService;
         this.canonicalHashMapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
@@ -204,6 +217,20 @@ public class PostgresBookingService implements BookingService {
                 scopedKey
         );
 
+        CustomerNotificationService.insertInApp(
+                jdbc, authenticatedUserId, header.id(), "BOOKING",
+                "Booking Created — " + bookingNumber,
+                "Your two-wheeler delivery booking " + bookingNumber + " has been created. We are finding the nearest verified partner."
+        );
+
+        if (dispatchService != null) {
+            try {
+                dispatchService.dispatchBooking(header.id(), null);
+            } catch (Exception ignored) {
+                // Keep newly created booking intact; scheduler/retry handles dispatch if unavailable
+            }
+        }
+
         return new BookingCreationResult(createdStatus, response);
     }
 
@@ -221,6 +248,88 @@ public class PostgresBookingService implements BookingService {
             throw new ResourceNotFoundException("Booking not found: " + bookingId);
         }
         return enrichStopsAndFare(rows.getFirst());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CustomerBookingTrackingDto getCustomerBookingTracking(UUID bookingId, UUID authenticatedUserId) {
+        UUID customerId = resolveCustomerProfileId(authenticatedUserId);
+        List<CustomerBookingTrackingDto> rows = jdbc.query(
+                "SELECT b.id, b.booking_number, b.status::TEXT AS status, vc.code::TEXT AS vehicle_category, " +
+                "b.estimated_duration_min, b.estimated_distance_km, " +
+                "dp_p.full_name AS agent_name, dp_p.phone AS agent_phone, v.registration_number AS vehicle_reg, " +
+                "ps.address_line AS pickup_address, ps.latitude AS pickup_lat, ps.longitude AS pickup_lng, " +
+                "ds.address_line AS drop_address, ds.latitude AS drop_lat, ds.longitude AS drop_lng, " +
+                "tl.latitude AS current_lat, tl.longitude AS current_lng, tl.speed_kmph, tl.recorded_at AS last_ping_at " +
+                "FROM public.bookings b " +
+                "JOIN public.vehicle_categories vc ON vc.id = b.vehicle_category_id " +
+                "LEFT JOIN public.driver_profiles dp ON dp.id = b.driver_id " +
+                "LEFT JOIN public.profiles dp_p ON dp_p.id = dp.user_id " +
+                "LEFT JOIN public.vehicles v ON v.id = b.vehicle_id " +
+                "LEFT JOIN LATERAL (SELECT address_line, latitude, longitude FROM public.booking_stops WHERE booking_id = b.id AND stop_type = 'PICKUP' ORDER BY sequence_order ASC LIMIT 1) ps ON TRUE " +
+                "LEFT JOIN LATERAL (SELECT address_line, latitude, longitude FROM public.booking_stops WHERE booking_id = b.id AND stop_type = 'DROP' ORDER BY sequence_order DESC LIMIT 1) ds ON TRUE " +
+                "LEFT JOIN LATERAL (SELECT latitude, longitude, speed_kmph, recorded_at FROM public.trip_locations WHERE booking_id = b.id ORDER BY recorded_at DESC LIMIT 1) tl ON TRUE " +
+                "WHERE b.id = ? AND b.customer_id = ?",
+                (rs, i) -> {
+                    Instant lastPing = toInstant(rs.getTimestamp("last_ping_at"));
+                    boolean activeTrip = Set.of(
+                            "DRIVER_ASSIGNED", "DRIVER_ARRIVED_PICKUP", "LOADING", "IN_TRANSIT", "ARRIVED_DROP"
+                    ).contains(rs.getString("status"));
+                    boolean stale = activeTrip && (lastPing == null || lastPing.isBefore(Instant.now().minusSeconds(600)));
+                    return new CustomerBookingTrackingDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("booking_number"),
+                            rs.getString("status"),
+                            rs.getString("vehicle_category"),
+                            rs.getString("agent_name"),
+                            maskPhone(rs.getString("agent_phone")),
+                            maskRegistration(rs.getString("vehicle_reg")),
+                            rs.getString("pickup_address"),
+                            (Double) rs.getObject("pickup_lat"),
+                            (Double) rs.getObject("pickup_lng"),
+                            rs.getString("drop_address"),
+                            (Double) rs.getObject("drop_lat"),
+                            (Double) rs.getObject("drop_lng"),
+                            (Double) rs.getObject("current_lat"),
+                            (Double) rs.getObject("current_lng"),
+                            rs.getBigDecimal("speed_kmph"),
+                            (Integer) rs.getObject("estimated_duration_min"),
+                            rs.getBigDecimal("estimated_distance_km"),
+                            lastPing,
+                            stale,
+                            "POLLING",
+                            15
+                    );
+                },
+                bookingId,
+                customerId
+        );
+        if (rows.isEmpty()) {
+            throw new ResourceNotFoundException("Booking not found: " + bookingId);
+        }
+        return rows.getFirst();
+    }
+
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.length() < 4) {
+            return "****";
+        }
+        return "******" + digits.substring(digits.length() - 4);
+    }
+
+    private static String maskRegistration(String reg) {
+        if (reg == null || reg.isBlank()) {
+            return null;
+        }
+        String trimmed = reg.trim().toUpperCase(Locale.ROOT);
+        if (trimmed.length() <= 4) {
+            return trimmed;
+        }
+        return "****" + trimmed.substring(trimmed.length() - 4);
     }
 
     @Override
@@ -285,6 +394,17 @@ public class PostgresBookingService implements BookingService {
                 currentStatus,
                 authenticatedUserId,
                 cleanReason != null ? cleanReason : "Cancelled by customer"
+        );
+
+        CustomerNotificationService.insertInApp(
+                jdbc, authenticatedUserId, bookingId, "BOOKING",
+                "Booking Cancelled",
+                "Your booking has been cancelled." + (cleanReason != null ? " Reason: " + cleanReason : "")
+        );
+        CustomerNotificationService.notifySuperAdmins(
+                jdbc, bookingId, "BOOKING",
+                "Customer Cancelled Booking",
+                "Booking " + bookingId + " was cancelled by the customer." + (cleanReason != null ? " Reason: " + cleanReason : "")
         );
 
         return getCustomerBooking(bookingId, authenticatedUserId);

@@ -2,6 +2,7 @@ package com.logistics.platform.booking.service;
 
 import com.logistics.platform.booking.dto.BookingResponse;
 import com.logistics.platform.booking.dto.CreateBookingRequest;
+import com.logistics.platform.booking.dto.CustomerBookingTrackingDto;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.response.PageResponse;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,11 @@ public class UnconfiguredBookingService implements BookingService {
 
     @Override
     public BookingResponse getCustomerBooking(UUID bookingId, UUID authenticatedUserId) {
+        throw notConfigured();
+    }
+
+    @Override
+    public CustomerBookingTrackingDto getCustomerBookingTracking(UUID bookingId, UUID authenticatedUserId) {
         throw notConfigured();
     }
 

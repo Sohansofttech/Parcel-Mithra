@@ -3,11 +3,14 @@ package com.logistics.platform.booking.controller;
 import com.logistics.platform.booking.dto.BookingResponse;
 import com.logistics.platform.booking.dto.CancelBookingRequest;
 import com.logistics.platform.booking.dto.CreateBookingRequest;
+import com.logistics.platform.booking.dto.CustomerBookingTrackingDto;
 import com.logistics.platform.booking.service.BookingService;
 import com.logistics.platform.booking.service.BookingService.BookingCreationResult;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.common.response.PageResponse;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService;
+import com.logistics.platform.delivery.service.DeliveryCompletionOtpService.DeliveryOtpIssuedResponse;
 import com.logistics.platform.security.CurrentUserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -34,10 +37,16 @@ import java.util.UUID;
 public class CustomerBookingController {
 
     private final BookingService bookingService;
+    private final DeliveryCompletionOtpService deliveryOtpService;
     private final CurrentUserService currentUserService;
 
-    public CustomerBookingController(BookingService bookingService, CurrentUserService currentUserService) {
+    public CustomerBookingController(
+            BookingService bookingService,
+            DeliveryCompletionOtpService deliveryOtpService,
+            CurrentUserService currentUserService
+    ) {
         this.bookingService = bookingService;
+        this.deliveryOtpService = deliveryOtpService;
         this.currentUserService = currentUserService;
     }
 
@@ -84,6 +93,16 @@ public class CustomerBookingController {
         return ResponseEntity.ok(ApiResponse.ok(
                 bookingService.cancelCustomerBooking(id, reason, currentUserService.requireUserId()),
                 "Booking cancelled",
+                correlationId()
+        ));
+    }
+
+    @PostMapping("/{id}/delivery-otp")
+    @Operation(summary = "Generate a 6-digit expiring single-use drop-off Delivery Completion OTP")
+    public ResponseEntity<ApiResponse<DeliveryOtpIssuedResponse>> requestDeliveryOtp(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                deliveryOtpService.generateForCustomer(id, currentUserService.requireUserId()),
+                "Delivery completion OTP generated",
                 correlationId()
         ));
     }

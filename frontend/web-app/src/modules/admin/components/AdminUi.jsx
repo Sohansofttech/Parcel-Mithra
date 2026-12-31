@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, ChevronLeft, ChevronRight, Info, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { IS_DEV_DIRECT_PORTAL_MODE, LOCAL_DEMO_MODE, ROUTES } from '@/constants/appConstants';
+import { useAuth } from '@/hooks/useAuth';
 
 export function LocalDemoBanner({ moduleName = 'this module' }) {
   if (!LOCAL_DEMO_MODE) return null;
@@ -31,8 +32,16 @@ export function LocalDemoBanner({ moduleName = 'this module' }) {
 
 export function ApiErrorBanner({ message, onRetry }) {
   if (!message) return null;
+  const { isAuthenticated, role } = useAuth();
+  const activeSuperAdminSession = isAuthenticated && role === 'SUPER_ADMIN';
+  const rejectedAuthRequest =
+    /authentication required|valid bearer.*required|jwt token.*required|unauthorized/i.test(message);
+  const displayMessage = activeSuperAdminSession && rejectedAuthRequest
+    ? 'The API rejected this request, but your Super Admin session remains active. Retry the request or report the API authentication issue.'
+    : message;
   const isAuthError =
-    /protected backend data|authentication required|access denied|sign in/i.test(message);
+    (activeSuperAdminSession && rejectedAuthRequest) ||
+    /protected backend data|authentication required|valid bearer.*required|jwt token.*required|unauthorized|access denied|sign in/i.test(displayMessage);
 
   if (isAuthError) {
     return (
@@ -43,16 +52,18 @@ export function ApiErrorBanner({ message, onRetry }) {
         <div className="flex items-start gap-2.5">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
           <div>
-            <p className="font-semibold">{message}</p>
+            <p className="font-semibold">{displayMessage}</p>
             <p className="mt-0.5 text-xs text-amber-800">
-              {IS_DEV_DIRECT_PORTAL_MODE
+              {activeSuperAdminSession
+                ? 'This module request failed independently; other Super Admin pages and your session remain available.'
+                : IS_DEV_DIRECT_PORTAL_MODE
                 ? 'To manage Customers, Drivers, Two-Wheelers, Bookings, KYC, Zones, Categories, Support, Notifications, and Settings, configure Supabase Auth in frontend/web-app/.env, set VITE_AUTH_REQUIRED=true, and sign in as a SUPER_ADMIN.'
                 : 'Sign in with an active SUPER_ADMIN account provisioned in public.user_roles.'}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {!IS_DEV_DIRECT_PORTAL_MODE && (
+          {!IS_DEV_DIRECT_PORTAL_MODE && !isAuthenticated && (
             <Link to={ROUTES.LOGIN}>
               <Button size="sm">Sign in</Button>
             </Link>
@@ -89,26 +100,52 @@ export function ApiErrorBanner({ message, onRetry }) {
 
 export function KpiCard({ label, value, icon: Icon, note, tone = 'default' }) {
   const toneStyles = {
-    default: 'bg-[#EFF5FF] text-[#1E6BFF]',
-    success: 'bg-emerald-50 text-emerald-700',
-    warning: 'bg-amber-50 text-amber-700',
-    danger: 'bg-rose-50 text-rose-700',
+    default: {
+      icon: 'bg-[#EFF5FF] text-[#1E6BFF] ring-1 ring-[#DCE9FF]',
+      accent: 'bg-[#1E6BFF]',
+    },
+    success: {
+      icon: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+      accent: 'bg-emerald-500',
+    },
+    warning: {
+      icon: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80',
+      accent: 'bg-amber-500',
+    },
+    danger: {
+      icon: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/80',
+      accent: 'bg-rose-500',
+    },
   };
+  const palette = toneStyles[tone] || toneStyles.default;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+    <div className="group flex h-full w-full min-w-0 flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(11,31,75,0.04)] transition-all duration-150 hover:border-brand-200 hover:shadow-[0_6px_18px_rgba(11,31,75,0.07)]">
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-h-[2rem] min-w-0 flex-1 text-[10px] font-semibold uppercase leading-4 tracking-[0.02em] text-slate-500">
+          {label}
+        </p>
         {Icon && (
           <span
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${toneStyles[tone] || toneStyles.default}`}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${palette.icon}`}
+            aria-hidden="true"
           >
             <Icon className="h-4 w-4" />
           </span>
         )}
       </div>
-      <p className="mt-2 font-display text-2xl font-bold text-[#0B1F4B] tabular-nums">{value}</p>
-      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
+
+      <div className="mt-3 min-w-0">
+        <p className="truncate font-display text-[22px] font-bold leading-tight tracking-tight text-[#0B1F4B] tabular-nums">
+          {value}
+        </p>
+        <div className="mt-2 flex min-h-[16px] items-center gap-1.5">
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${palette.accent}`} aria-hidden="true" />
+          <span className="truncate text-[11px] font-medium text-slate-500">
+            {note || '\u00A0'}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -146,12 +183,12 @@ export function PaginationBar({ page, totalPages, totalElements, onPageChange })
 
 export function PageHeader({ title, description, actions }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#0B1F4B]">{title}</h2>
-        {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+    <div className="flex flex-col gap-3 border-b border-slate-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h2 className="font-display text-2xl font-bold tracking-tight text-[#0B1F4B]">{title}</h2>
+        {description && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

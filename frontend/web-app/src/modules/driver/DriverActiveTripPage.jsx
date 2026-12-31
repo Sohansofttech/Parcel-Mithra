@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   ExternalLink,
+  KeyRound,
   LifeBuoy,
   MapPin,
   Navigation,
@@ -55,6 +56,10 @@ export function DriverActiveTripPage() {
   const [transitioning, setTransitioning] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [pickupCode, setPickupCode] = useState('');
+  const [deliveryOtp, setDeliveryOtp] = useState('');
+  const [deliveryOtpBusy, setDeliveryOtpBusy] = useState(false);
+  const [deliveryOtpMsg, setDeliveryOtpMsg] = useState(null);
+  const [deliveryOtpError, setDeliveryOtpError] = useState(null);
 
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -121,6 +126,27 @@ export function DriverActiveTripPage() {
     setTrip(null);
     setActiveTripId?.(null);
     await refreshProfile();
+  };
+
+  const handleVerifyDeliveryOtp = async (event) => {
+    event?.preventDefault();
+    if (!trip) return;
+    setDeliveryOtpError(null);
+    setDeliveryOtpMsg(null);
+    if (!/^\d{6}$/.test(deliveryOtp.trim())) {
+      setDeliveryOtpError('Enter the 6-digit Delivery Completion OTP from the customer.');
+      return;
+    }
+    setDeliveryOtpBusy(true);
+    try {
+      await driverJobService.verifyDeliveryOtp(trip.id, deliveryOtp.trim());
+      setDeliveryOtpMsg('Delivery Completion OTP verified. You can now submit Proof of Delivery.');
+      setDeliveryOtp('');
+    } catch (err) {
+      setDeliveryOtpError(formatErrorMessage(err));
+    } finally {
+      setDeliveryOtpBusy(false);
+    }
   };
 
   const handleCancelSubmit = async (event) => {
@@ -459,6 +485,40 @@ export function DriverActiveTripPage() {
           </section>
         ))}
       </div>
+
+      {nextTransition?.requiresPod && (
+        <form
+          onSubmit={handleVerifyDeliveryOtp}
+          className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 text-xs"
+        >
+          <div>
+            <p className="flex items-center gap-1.5 font-semibold text-[#0B1F4B]">
+              <KeyRound className="h-3.5 w-3.5 text-[#1E6BFF]" />
+              Delivery Completion OTP (Drop-off Verification)
+            </p>
+            <p className="mt-0.5 text-slate-600">
+              Enter the customer’s six-digit code before handing over the parcel.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              aria-label="Delivery Completion OTP"
+              placeholder="6-digit drop-off OTP"
+              value={deliveryOtp}
+              onChange={(event) => setDeliveryOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              className="w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-widest text-slate-900 focus:border-[#1E6BFF] focus:outline-none"
+            />
+            <Button type="submit" size="sm" variant="outline" disabled={deliveryOtpBusy || isOffline}>
+              {deliveryOtpBusy ? 'Verifying…' : 'Verify Delivery OTP'}
+            </Button>
+          </div>
+          {deliveryOtpMsg && <p role="status" className="font-medium text-emerald-700">{deliveryOtpMsg}</p>}
+          {deliveryOtpError && <p role="alert" className="font-medium text-rose-700">{deliveryOtpError}</p>}
+        </form>
+      )}
 
       {/* Proof of Delivery Section when ready to complete */}
       {nextTransition?.requiresPod && (

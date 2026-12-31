@@ -4,6 +4,7 @@ import {
   Bike,
   Clock,
   Info,
+  KeyRound,
   MapPin,
   PackagePlus,
   RefreshCw,
@@ -40,6 +41,9 @@ export function CustomerTrackingPage() {
   const [bookings, setBookings] = useState([]);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [tracking, setTracking] = useState(null);
+  const [deliveryOtp, setDeliveryOtp] = useState(null);
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -193,10 +197,27 @@ export function CustomerTrackingPage() {
     activeBookingIdRef.current = found.bookingId;
     setSelectedBooking(found);
     setTracking(null);
+    setDeliveryOtp(null);
+    setOtpError('');
     setTrackingError('');
     setAuthBlocked(false);
     if (!isCustomerPreview) {
       fetchTrackingDetails(found.bookingId, { isRefresh: false });
+    }
+  };
+
+  const handleRequestDeliveryOtp = async () => {
+    const bookingId = selectedBooking?.bookingId;
+    if (!bookingId || isCustomerPreview) return;
+    setOtpBusy(true);
+    setOtpError('');
+    try {
+      const response = await customerService.requestDeliveryOtp(bookingId);
+      setDeliveryOtp(response.data || null);
+    } catch (err) {
+      setOtpError(formatErrorMessage(err));
+    } finally {
+      setOtpBusy(false);
     }
   };
 
@@ -333,6 +354,38 @@ export function CustomerTrackingPage() {
               latestLocation={tracking?.latestLocation || null}
               isActiveTrip={isActiveTrip}
             />
+
+            {!isCustomerPreview && isActiveTrip && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 text-xs text-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 font-semibold text-[#0B1F4B]">
+                      <KeyRound className="h-3.5 w-3.5 text-[#1E6BFF]" />
+                      Drop-off Delivery Completion OTP
+                    </p>
+                    <p className="mt-0.5 text-slate-600">
+                      Share this one-time code with your assigned partner at parcel handover.
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={handleRequestDeliveryOtp} disabled={otpBusy}>
+                    {otpBusy
+                      ? 'Generating…'
+                      : deliveryOtp?.bookingId === selectedBooking.bookingId
+                        ? 'Regenerate OTP'
+                        : 'Generate Delivery OTP'}
+                  </Button>
+                </div>
+                {otpError && <p role="alert" className="mt-2 font-medium text-rose-700">{otpError}</p>}
+                {deliveryOtp?.bookingId === selectedBooking.bookingId && deliveryOtp?.otp && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-white px-3 py-2">
+                    <span className="font-mono text-lg font-bold tracking-[0.25em] text-[#0B1F4B]">{deliveryOtp.otp}</span>
+                    <span className="text-[11px] text-slate-500">
+                      Expires {formatDateTime(deliveryOtp.expiresAt)} · Channel: {deliveryOtp.channel}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {driverInfo && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">

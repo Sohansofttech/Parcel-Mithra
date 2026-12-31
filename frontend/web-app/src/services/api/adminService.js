@@ -85,4 +85,130 @@ export const adminApi = {
 
   getSettings: (signal) =>
     apiClient.get('/admin/settings', { signal }).then((res) => res.data),
+
+  updateSetting: (key, payload) =>
+    apiClient.put(`/admin/settings/${encodeURIComponent(key)}`, payload).then((res) => res.data),
+
+  getSystemHealth: (signal) =>
+    apiClient.get('/admin/system/health', { signal }).then((res) => res.data),
+
+  // A. Extended Dashboard Overview
+  getDashboardOverview: (params = {}, signal) =>
+    apiClient.get('/admin/dashboard/overview', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  // B. User Management
+  getUsers: (params, signal) =>
+    apiClient.get('/admin/users', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  getUserById: (userId, signal) =>
+    apiClient.get(`/admin/users/${userId}`, { signal }).then((res) => res.data),
+
+  updateUserStatus: (userId, payload) =>
+    apiClient.patch(`/admin/users/${userId}/status`, payload).then((res) => res.data),
+
+  updateUserRole: (userId, payload) =>
+    apiClient.put(`/admin/users/${userId}/role`, payload).then((res) => res.data),
+
+  // C. Agent Management
+  getAgents: (params, signal) =>
+    apiClient.get('/admin/agents', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  getAgentById: (driverId, signal) =>
+    apiClient.get(`/admin/agents/${driverId}`, { signal }).then((res) => res.data),
+
+  updateAgentAvailability: (driverId, payload) =>
+    apiClient.patch(`/admin/agents/${driverId}/availability`, payload).then((res) => res.data),
+
+  // D. Live Tracking
+  getLiveTracking: (params, signal) =>
+    apiClient.get('/admin/live-tracking', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  // E. Booking Operations
+  assignAgentToBooking: (bookingId, payload) =>
+    apiClient.post(`/admin/bookings/${bookingId}/assign-agent`, payload).then((res) => res.data),
+
+  cancelBooking: (bookingId, payload) =>
+    apiClient.post(`/admin/bookings/${bookingId}/cancel`, payload).then((res) => res.data),
+
+  getDeliveryVerification: (bookingId, signal) =>
+    apiClient.get(`/admin/bookings/${bookingId}/verification`, { signal }).then((res) => res.data),
+
+  // F. Payments & Refunds
+  getPayments: (params, signal) =>
+    apiClient.get('/admin/payments', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  getPaymentById: (paymentId, signal) =>
+    apiClient.get(`/admin/payments/${paymentId}`, { signal }).then((res) => res.data),
+
+  initiateRefund: (paymentId, payload) =>
+    apiClient.post(`/admin/payments/${paymentId}/refund`, payload).then((res) => res.data),
+
+  getRefunds: (params, signal) =>
+    apiClient.get('/admin/refunds', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  exportPaymentsCsv: (params) =>
+    apiClient.get('/admin/payments/export', { params: cleanParams(params), responseType: 'blob' }).then((res) => res.data),
+
+  // G. Pricing & Fare Management
+  getPricingRules: (params, signal) =>
+    apiClient.get('/admin/pricing-rules', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  createPricingRule: (payload) =>
+    apiClient.post('/admin/pricing-rules', payload).then((res) => res.data),
+
+  updatePricingRule: (id, payload) =>
+    apiClient.put(`/admin/pricing-rules/${id}`, payload).then((res) => res.data),
+
+  togglePricingRuleStatus: (id, payload) =>
+    apiClient.patch(`/admin/pricing-rules/${id}/status`, payload).then((res) => res.data),
+
+  // H. Agent Earnings & Payouts
+  getPayoutSummary: (signal) =>
+    apiClient.get('/admin/payouts/summary', { signal }).then((res) => res.data),
+
+  getAgentEarnings: (params, signal) =>
+    apiClient.get('/admin/payouts/agents', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  getPayouts: (params, signal) =>
+    apiClient.get('/admin/payouts', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  // I. Support & Disputes
+  getSupportTicketById: (ticketId, signal) =>
+    apiClient.get(`/admin/support/${ticketId}`, { signal }).then((res) => res.data),
+
+  updateSupportTicket: (ticketId, payload) =>
+    apiClient.patch(`/admin/support/${ticketId}`, payload).then((res) => res.data),
+
+  addSupportMessage: (ticketId, payload) =>
+    apiClient.post(`/admin/support/${ticketId}/messages`, payload).then((res) => res.data),
+
+  getDisputeById: (disputeId, signal) =>
+    apiClient.get(`/admin/disputes/${disputeId}`, { signal }).then((res) => res.data),
+
+  updateDispute: (disputeId, payload) =>
+    apiClient.patch(`/admin/disputes/${disputeId}`, payload).then((res) => res.data),
+
+  // J. Notifications & Announcements
+  getAnnouncements: (params, signal) =>
+    apiClient.get('/admin/announcements', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  createAnnouncement: (payload) =>
+    apiClient.post('/admin/announcements', payload).then((res) => res.data),
+
+  toggleAnnouncement: (id, active) =>
+    apiClient.patch(`/admin/announcements/${id}/toggle`, null, { params: { active } }).then((res) => res.data),
+
+  broadcastNotification: (payload) =>
+    apiClient.post('/admin/notifications/broadcast', payload).then((res) => res.data),
+
+  // K. Reports & Analytics
+  getReports: (params, signal) =>
+    apiClient.get('/admin/reports', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  exportReportCsv: (params) =>
+    apiClient.get('/admin/reports/export', { params: cleanParams(params), responseType: 'blob' }).then((res) => res.data),
+
+  // L. Enhanced Immutable Audit Logs
+  searchAuditLogs: (params, signal) =>
+    apiClient.get('/admin/audit-logs/search', { params: cleanParams(params), signal }).then((res) => res.data),
 };

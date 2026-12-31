@@ -57,6 +57,19 @@ describe('live driver services & storage upload flows', () => {
     expect(data).toEqual({ id: 'live-drv-1', operatingCity: 'Bengaluru' });
   });
 
+  it('verifies a six-digit delivery completion OTP through the authenticated backend', async () => {
+    apiClient.post.mockResolvedValueOnce({
+      data: { success: true, data: { bookingId: 'trip-901', verified: true } },
+    });
+
+    const result = await driverJobService.verifyDeliveryOtp('trip-901', '123456');
+
+    expect(apiClient.post).toHaveBeenCalledWith('/driver/trips/trip-901/verify-delivery-otp', { otp: '123456' });
+    expect(result.data).toEqual({ bookingId: 'trip-901', verified: true });
+    await expect(driverJobService.verifyDeliveryOtp('trip-901', '12345')).rejects.toThrow(/6-digit/i);
+    await expect(driverJobService.verifyDeliveryOtp('', '123456')).rejects.toThrow(/Trip ID/i);
+  });
+
   it('uploads onboarding document in two steps (signed upload URL + binary PUT + confirm) and stays PENDING', async () => {
     const invalidFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     await expect(

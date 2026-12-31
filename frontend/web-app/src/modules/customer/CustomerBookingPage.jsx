@@ -244,10 +244,13 @@ export function CustomerBookingPage() {
           </div>
         </dl>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link to="/customer/bookings">
-            <Button size="sm">View My Bookings</Button>
+          <Link to="/customer/payments">
+            <Button size="sm">Pay Now (Razorpay Test)</Button>
           </Link>
-          <Link to="/customer/tracking">
+          <Link to="/customer/bookings">
+            <Button variant="outline" size="sm">View My Bookings</Button>
+          </Link>
+          <Link to={`/customer/tracking?bookingId=${createdBooking.bookingId}`}>
             <Button variant="outline" size="sm">Track Shipment</Button>
           </Link>
           <Button variant="ghost" size="sm" onClick={() => setCreatedBooking(null)}>

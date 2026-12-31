@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bike, RefreshCw, Search, UserCog, X } from 'lucide-react';
+import { Bike, Eye, RefreshCw, Search, Star, UserCog, X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { LoadingState } from '@/components/feedback/LoadingState';
@@ -8,10 +8,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { LOCAL_DEMO_MODE } from '@/constants/appConstants';
 import { adminApi } from '@/services/api/adminService';
 import { DEMO_DRIVERS } from './demoDrivers';
-import { formatErrorMessage } from '@/utils/formatters';
-import { ApiErrorBanner, LocalDemoBanner, PageHeader, PaginationBar } from './components/AdminUi';
+import { formatCurrencyINR, formatDateTime, formatErrorMessage } from '@/utils/formatters';
+import { ApiErrorBanner, LocalDemoBanner, PageHeader, PaginationBar, ReasonModal } from './components/AdminUi';
+import { useAdminToast } from './components/AdminToast';
 
 export function AdminDriversPage() {
+  const toast = useAdminToast();
   const { accessToken } = useAuth();
   const demoPreview = LOCAL_DEMO_MODE && !accessToken;
   const [search, setSearch] = useState('');
@@ -22,6 +24,10 @@ export function AdminDriversPage() {
   const [loading, setLoading] = useState(!demoPreview);
   const [error, setError] = useState(null);
   const [selectedDemoDriver, setSelectedDemoDriver] = useState(null);
+  const [agentDetail, setAgentDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [availModal, setAvailModal] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async (signal) => {
     if (demoPreview) {
@@ -33,7 +39,7 @@ export function AdminDriversPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminApi.getDrivers({ search, kycStatus, availability, page, size: 20 }, signal);
+      const res = await adminApi.getAgents({ search, kycStatus, availability, page, size: 20 }, signal);
       setResult(res.data || { items: [], totalPages: 0, totalElements: 0 });
     } catch (err) {
       if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
@@ -42,6 +48,38 @@ export function AdminDriversPage() {
       setLoading(false);
     }
   }, [demoPreview, search, kycStatus, availability, page]);
+
+  const openAgentDetail = async (driverId) => {
+    setDetailLoading(true);
+    setAgentDetail(null);
+    try {
+      const res = await adminApi.getAgentById(driverId);
+      setAgentDetail(res.data);
+    } catch (err) {
+      toast.error(formatErrorMessage(err));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleAvailabilityConfirm = async (reason) => {
+    if (!availModal) return;
+    setSaving(true);
+    try {
+      await adminApi.updateAgentAvailability(availModal.driverId, {
+        availabilityStatus: availModal.nextStatus,
+        reason,
+      });
+      toast.success(`Agent ${availModal.name} set to ${availModal.nextStatus}.`);
+      setAvailModal(null);
+      load();
+      if (agentDetail?.profile?.driverId === availModal.driverId) openAgentDetail(availModal.driverId);
+    } catch (err) {
+      toast.error(formatErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,11 +181,15 @@ export function AdminDriversPage() {
                   <th className="px-4 py-3">Availability</th>
                   <th className="px-4 py-3">Trips</th>
                   <th className="px-4 py-3">Rating</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {displayedDrivers.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50">
+                {displayedDrivers.map((d) => {
+                  const rowId = d.driverId || d.id;
+                  const tripsCount = d.completedDeliveries ?? d.completedTripsCount ?? 0;
+                  return (
+                  <tr key={rowId} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#1E6BFF] to-[#0B1F4B] text-sm font-bold text-white">
@@ -163,7 +205,13 @@ export function AdminDriversPage() {
                               {d.fullName}
                             </button>
                           ) : (
-                            <p className="font-semibold text-[#0B1F4B]">{d.fullName}</p>
+                            <button
+                              type="button"
+                              onClick={() => openAgentDetail(rowId)}
+                              className="text-left font-semibold text-[#0B1F4B] hover:text-[#1E6BFF] hover:underline"
+                            >
+                              {d.fullName}
+                            </button>
                           )}
                           <p className="text-xs text-slate-500">{d.phone || d.email || '—'}</p>
                           {d.isDemo && <span className="mt-1 inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-800">DEMO DATA</span>}
@@ -173,7 +221,7 @@ export function AdminDriversPage() {
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-2 text-slate-700">
                         <Bike className="h-4 w-4 text-[#1E6BFF]" />
-                        {d.vehicleType || '—'}
+                        {d.vehicleType || (d.bankVerificationStatus ? `Bank: ${d.bankVerificationStatus}` : '—')}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-700">
@@ -183,10 +231,22 @@ export function AdminDriversPage() {
                     <td className="px-4 py-3 text-slate-700">{d.operatingCity}</td>
                     <td className="px-4 py-3"><StatusBadge tone={kycTone(d.kycStatus)}>{d.isDemo ? d.kycLabel : d.kycStatus}</StatusBadge></td>
                     <td className="px-4 py-3"><StatusBadge tone={d.availabilityStatus === 'ONLINE' ? 'success' : 'neutral'}>{d.isDemo ? d.availabilityLabel : d.availabilityStatus}</StatusBadge></td>
-                    <td className="px-4 py-3 tabular-nums">{d.completedTripsCount}</td>
+                    <td className="px-4 py-3 tabular-nums">{tripsCount}</td>
                     <td className="px-4 py-3 tabular-nums">{Number(d.ratingAvg).toFixed(1)}/5</td>
+                    <td className="px-4 py-3 text-right">
+                      {!d.isDemo ? (
+                        <div className="inline-flex gap-1.5">
+                          <Button variant="outline" size="sm" onClick={() => openAgentDetail(rowId)}><Eye className="h-3.5 w-3.5" />View</Button>
+                          <Button variant="outline" size="sm" onClick={() => setAvailModal({ driverId: rowId, name: d.fullName, nextStatus: d.availabilityStatus === 'ONLINE' ? 'OFFLINE' : 'ONLINE' })}>
+                            {d.availabilityStatus === 'ONLINE' ? 'Set Offline' : 'Set Online'}
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button variant="outline" size="sm" onClick={() => setSelectedDemoDriver(d)}><Eye className="h-3.5 w-3.5" />Demo</Button>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                );})}
               </tbody>
             </table>
           </div>
@@ -253,6 +313,82 @@ export function AdminDriversPage() {
           </section>
         </div>
       )}
+
+      {(detailLoading || agentDetail) && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex justify-end bg-slate-950/50">
+          <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <h3 className="font-display text-lg font-bold text-[#0B1F4B]">Agent Operational Profile</h3>
+              <button type="button" onClick={() => setAgentDetail(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="flex-1 space-y-5 overflow-y-auto p-6 text-xs">
+              {detailLoading && <LoadingState label="Loading agent details…" />}
+              {agentDetail && (
+                <>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
+                    <p className="font-display text-base font-bold text-[#0B1F4B]">{agentDetail.profile.fullName}</p>
+                    <p className="text-slate-600">{agentDetail.profile.phone || '—'} · License: {agentDetail.profile.licenseNumber || '—'}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <StatusBadge tone={kycTone(agentDetail.profile.kycStatus)}>{agentDetail.profile.kycStatus}</StatusBadge>
+                      <StatusBadge tone="info">{agentDetail.profile.availabilityStatus}</StatusBadge>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-3">
+                      <div><p className="text-slate-500">Completed</p><p className="font-bold tabular-nums">{agentDetail.profile.completedDeliveries}</p></div>
+                      <div><p className="text-slate-500">Cancelled</p><p className="font-bold tabular-nums">{agentDetail.profile.cancelledDeliveries}</p></div>
+                      <div><p className="text-slate-500">Earnings</p><p className="font-bold tabular-nums">{formatCurrencyINR(agentDetail.profile.totalEarningsInr)}</p></div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-1">
+                    <h4 className="font-bold uppercase tracking-wider text-slate-500">Bank / Payout Details (Masked)</h4>
+                    {agentDetail.bankAccount ? (
+                      <>
+                        <p><strong>{agentDetail.bankAccount.accountHolderName}</strong> · {agentDetail.bankAccount.bankName}</p>
+                        <p className="font-mono text-slate-600">{agentDetail.bankAccount.accountNumberMasked} · IFSC {agentDetail.bankAccount.ifscCode}</p>
+                        <p className="text-slate-500">UPI: {agentDetail.bankAccount.upiIdMasked || '—'} · Status: {agentDetail.bankAccount.verificationStatus}</p>
+                      </>
+                    ) : <p className="text-slate-400">No bank account submitted yet.</p>}
+                  </div>
+
+                  <div>
+                    <h4 className="mb-2 font-bold uppercase tracking-wider text-slate-500">KYC Documents ({(agentDetail.documents || []).length})</h4>
+                    {(agentDetail.documents || []).map((doc) => (
+                      <div key={doc.id} className="mb-1.5 flex items-center justify-between rounded-lg border border-slate-200 p-2.5">
+                        <span className="font-medium">{doc.documentType}</span>
+                        <StatusBadge tone={kycTone(doc.verificationStatus)}>{doc.verificationStatus}</StatusBadge>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div>
+                    <h4 className="mb-2 font-bold uppercase tracking-wider text-slate-500">Recent Reviews ({(agentDetail.reviews || []).length})</h4>
+                    {(agentDetail.reviews || []).map((rev) => (
+                      <div key={rev.id} className="mb-1.5 rounded-lg border border-slate-200 p-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold">{rev.customerName} ({rev.bookingNumber})</span>
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600"><Star className="h-3 w-3 fill-amber-500" />{rev.rating}/5</span>
+                        </div>
+                        {rev.comment && <p className="mt-1 text-slate-600">{rev.comment}</p>}
+                        <p className="mt-0.5 text-[10px] text-slate-400">{formatDateTime(rev.createdAt)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ReasonModal
+        open={Boolean(availModal)}
+        title={`Set ${availModal?.name} to ${availModal?.nextStatus}`}
+        description="This change is recorded in immutable admin_audit_logs."
+        confirmLabel={`Set ${availModal?.nextStatus}`}
+        submitting={saving}
+        onCancel={() => setAvailModal(null)}
+        onConfirm={handleAvailabilityConfirm}
+      />
     </div>
   );
 }
