@@ -476,7 +476,7 @@ public class AppIntegrationProperties {
         }
 
         public void setServerApiKey(String serverApiKey) {
-            this.serverApiKey = serverApiKey != null ? serverApiKey.trim() : "";
+            this.serverApiKey = normalizeConfigValue(serverApiKey);
         }
 
         public String getRoutesApiUrl() {
