@@ -44,6 +44,31 @@ describe('apiClient session failure handling', () => {
     ]);
   });
 
+  it('removes a stale bearer token from public OTP requests', async () => {
+    const getToken = vi.fn(async () => 'current-session-token');
+    const authorizationHeaders = [];
+    registerAccessTokenGetter(getToken);
+    const adapter = async (config) => {
+      authorizationHeaders.push(config.headers.get('Authorization'));
+      return {
+        config,
+        data: { success: true, data: { challengeId: 'challenge-1' } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+      };
+    };
+
+    await apiClient.post('/auth/otp/send', { phone: '9876543210' }, {
+      skipAuth: true,
+      headers: { Authorization: 'Bearer stale-session-token' },
+      adapter,
+    });
+
+    expect(getToken).not.toHaveBeenCalled();
+    expect(authorizationHeaders).toEqual([undefined]);
+  });
+
   it('keeps the session when a protected request 401 is followed by a transient refresh failure', async () => {
     const onUnauthorized = vi.fn();
     registerAccessTokenGetter(async () => 'valid-looking-access-token');
