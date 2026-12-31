@@ -185,6 +185,11 @@ export function DriverVehiclePage() {
           status={vehicle?.verificationStatus || KYC_STATUS.NOT_SUBMITTED}
         />
       </div>
+      {vehicle?.verificationStatus === KYC_STATUS.REJECTED && vehicle?.complianceRejectionReason && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <strong>Vehicle review feedback:</strong> {vehicle.complianceRejectionReason} Update the vehicle details or documents and resubmit for review.
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <form

@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom';
-import { ShieldOff } from 'lucide-react';
+import { Bike, ShieldOff } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { ROUTES } from '@/constants/appConstants';
+import { ROLES, ROUTES } from '@/constants/appConstants';
+import { useAuth } from '@/hooks/useAuth';
 
 export function UnauthorizedPage() {
+  const { role } = useAuth();
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
@@ -14,9 +17,19 @@ export function UnauthorizedPage() {
         <p className="mt-2 text-sm text-slate-600">
           Your PARCEL MITHRA account role does not have permission to open this portal.
         </p>
-        <Link to={ROUTES.HOME} className="mt-6 inline-block">
-          <Button>Return home</Button>
-        </Link>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {role === ROLES.CUSTOMER && (
+            <Link to={ROUTES.DRIVER_APPLY}>
+              <Button variant="outline">
+                <Bike className="h-4 w-4" />
+                Register as Two-Wheeler Driver
+              </Button>
+            </Link>
+          )}
+          <Link to={ROUTES.HOME}>
+            <Button>Return home</Button>
+          </Link>
+        </div>
       </div>
     </div>
   );

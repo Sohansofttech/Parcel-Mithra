@@ -1,7 +1,9 @@
 package com.logistics.platform.admin.service;
 
 import com.logistics.platform.admin.dto.AdminDashboardDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminMarkAllReadDto;
 import com.logistics.platform.admin.dto.AdminDtos.AdminNotificationDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminUnreadCountDto;
 import com.logistics.platform.admin.dto.AdminDtos.AuditLogDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingDetailDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingSummaryDto;
@@ -44,6 +46,12 @@ public interface AdminQueryService {
 
     PageResponse<DriverDocumentDto> listKycQueue(String status, int page, int size);
 
+    default PageResponse<DriverDocumentDto> listKycQueue(
+            String status, String search, String documentType, boolean includeVehicleDocs, int page, int size
+    ) {
+        return listKycQueue(status, page, size);
+    }
+
     KycDecisionResponse approveKyc(UUID documentId, String notes, UUID adminUserId);
 
     KycDecisionResponse rejectKyc(UUID documentId, String reason, UUID adminUserId);
@@ -58,7 +66,21 @@ public interface AdminQueryService {
 
     PageResponse<AdminNotificationDto> listNotifications(UUID adminUserId, boolean unreadOnly, int page, int size);
 
+    default PageResponse<AdminNotificationDto> listNotifications(
+            UUID adminUserId, boolean unreadOnly, String category, String search, int page, int size
+    ) {
+        return listNotifications(adminUserId, unreadOnly, page, size);
+    }
+
+    default AdminUnreadCountDto countUnreadNotifications(UUID adminUserId) {
+        return new AdminUnreadCountDto(0L);
+    }
+
     void markNotificationRead(UUID notificationId, UUID adminUserId);
+
+    default AdminMarkAllReadDto markAllNotificationsRead(UUID adminUserId) {
+        return new AdminMarkAllReadDto(0);
+    }
 
     PageResponse<AuditLogDto> listAuditLogs(int page, int size);
 

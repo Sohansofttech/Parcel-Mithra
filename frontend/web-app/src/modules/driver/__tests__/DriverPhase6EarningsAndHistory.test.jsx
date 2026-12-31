@@ -146,6 +146,7 @@ describe('Driver Phase 6 — Earnings Ledger & Trip History', () => {
       data: [],
       isSampleData: false,
     });
+    vi.spyOn(driverEarningsService, 'getCodOverview').mockResolvedValue({ data: { summary: {}, collections: [], settlements: [] }, isSampleData: false });
     vi.spyOn(driverJobService, 'getTripHistory').mockResolvedValue({
       data: historyItems,
       isSampleData: false,

@@ -20,8 +20,10 @@ import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
 import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
+import { DriverApplyPage } from '@/modules/driver/DriverApplyPage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
+import { DriverApplicationPage } from '@/modules/driver/DriverApplicationPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
 import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
@@ -51,7 +53,6 @@ import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
 import {
   IS_DEV_DIRECT_PORTAL_MODE,
-  LOCAL_CUSTOMER_DEMO_MODE,
   ROLES,
   ROUTES,
 } from '@/constants/appConstants';
@@ -60,46 +61,10 @@ export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route
-          path={ROUTES.HOME}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <LandingPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.LOGIN}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <LoginPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.REGISTER}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <RegisterPage />
-            )
-          }
-        />
-        <Route
-          path={ROUTES.AUTH_CALLBACK}
-          element={
-            LOCAL_CUSTOMER_DEMO_MODE ? (
-              <Navigate to={ROUTES.CUSTOMER} replace />
-            ) : (
-              <AuthCallbackPage />
-            )
-          }
-        />
+        <Route path={ROUTES.HOME} element={<LandingPage />} />
+        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+        <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
         {IS_DEV_DIRECT_PORTAL_MODE ? (
           <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
         ) : (
@@ -126,6 +91,19 @@ export function AppRouter() {
           <Route path="support" element={<CustomerSupportPage />} />
           <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
         </Route>
+
+        {/* New Driver applicants keep a CUSTOMER session until Operations approval. */}
+        <Route
+          path={ROUTES.DRIVER_REGISTER}
+          element={
+            <ProtectedRoute allowedRoles={[ROLES.CUSTOMER]}>
+              <DriverApplicationPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Driver Self-Onboarding Entry */}
+        <Route path={ROUTES.DRIVER_APPLY} element={<DriverApplyPage />} />
 
         {/* Driver Portal */}
         <Route

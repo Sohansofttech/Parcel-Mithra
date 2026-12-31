@@ -1,6 +1,7 @@
 package com.logistics.platform.driver.service;
 
 import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.driver.dto.ApplyDriverRequest;
 import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
 import com.logistics.platform.driver.dto.UpdateBankDetailsRequest;
@@ -23,6 +24,11 @@ public class UnconfiguredDriverProfileService implements DriverProfileService {
                 "DATABASE_NOT_CONFIGURED",
                 "Supabase PostgreSQL is not configured on this server. Activate profile dev-db or prod with SUPABASE_DB_* variables."
         );
+    }
+
+    @Override
+    public DriverPortalProfileResponse applyAsDriver(UUID authenticatedUserId, ApplyDriverRequest request) {
+        throw notConfigured();
     }
 
     @Override

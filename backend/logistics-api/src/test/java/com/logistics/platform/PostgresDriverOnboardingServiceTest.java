@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -229,7 +230,7 @@ class PostgresDriverOnboardingServiceTest {
         assertEquals("PENDING", response.kycStatus());
         assertNotEquals("APPROVED", response.kycStatus());
         verify(jdbc).update(
-                contains("kyc_status = 'PENDING'::public.kyc_status"),
+                contains("availability_status = 'OFFLINE'::public.driver_availability"),
                 eq("AADHAAR"),
                 eq("XXXX-XXXX-4912"),
                 eq("KA0320210045812"),
@@ -238,7 +239,12 @@ class PostgresDriverOnboardingServiceTest {
                 eq(driverId)
         );
         verify(jdbc).update(
-                contains("INSERT INTO public.driver_bank_accounts"),
+                argThat(sql -> sql != null
+                        && sql.contains("INSERT INTO public.driver_bank_accounts")
+                        && sql.contains("verification_status = 'PENDING'::public.kyc_status")
+                        && sql.contains("rejection_reason = NULL")
+                        && sql.contains("reviewed_by = NULL")
+                        && sql.contains("reviewed_at = NULL")),
                 eq(driverId),
                 eq("Karthik Gowda"),
                 eq("HDFC Bank"),

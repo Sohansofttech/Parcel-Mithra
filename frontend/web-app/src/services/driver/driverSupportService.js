@@ -41,3 +41,13 @@ export async function createSupportTicket(payload) {
       }),
   });
 }
+
+export async function getSupportConversation(ticketId) {
+  return runDriverService({ liveRequest: () => apiClient.get(`/driver/support/tickets/${ticketId}`) });
+}
+
+export async function replyToSupportTicket(ticketId, messageBody) {
+  return runDriverService({
+    liveRequest: () => apiClient.post(`/driver/support/tickets/${ticketId}/messages`, { messageBody }),
+  });
+}

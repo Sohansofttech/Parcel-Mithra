@@ -168,7 +168,7 @@ class PostgresVehicleServiceTest {
                 eq(new BigDecimal("20.00")),
                 any(), any(), any(), any(), any(),
                 eq("PENDING"),
-                eq(true),
+                eq(true), eq(true), eq(true), eq(true), eq(true),
                 eq(vehicleId),
                 eq(driverId)
         );
@@ -194,7 +194,7 @@ class PostgresVehicleServiceTest {
                 eq("KA03MN4821"),
                 any(), any(), any(), any(), any(), any(), any(), any(),
                 eq("APPROVED"),
-                eq(true),
+                eq(false), eq(false), eq(false), eq(false), eq(true),
                 eq(vehicleId),
                 eq(driverId)
         );

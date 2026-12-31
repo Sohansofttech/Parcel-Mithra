@@ -10,8 +10,73 @@ import { NotificationBell } from '@/modules/customer/components/NotificationBell
 import { customerBookingService } from '@/services/customer/customerBookingService';
 import { customerPaymentService } from '@/services/customer/customerPaymentService';
 
+import { customerService } from '@/services/api/customerService';
+import { customerSupportService } from '@/services/api/customerSupportService';
+import { customerNotificationService } from '@/services/api/customerNotificationService';
+
+vi.mock('@/services/api/customerSupportService', () => ({
+  customerSupportService: {
+    list: vi.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({
+      id: 'sup-1',
+      ticketNumber: 'PM-SUP-20261231-0001',
+      category: 'BOOKING',
+      bookingNumber: 'PM-2026-1001',
+      subject: 'Invoice help',
+      description: 'Need help with invoice download',
+      status: 'OPEN',
+      messages: [],
+      createdAt: '2026-12-31T10:00:00Z',
+    }),
+    detail: vi.fn().mockResolvedValue({}),
+    reply: vi.fn().mockResolvedValue({}),
+  },
+}));
+
+vi.mock('@/services/api/customerNotificationService', () => ({
+  customerNotificationService: {
+    list: vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 'notif-srv-1',
+          category: 'TRACKING',
+          bookingNumber: 'PM-2026-1001',
+          title: 'Package in transit',
+          body: 'Driver is heading to Koramangala drop location.',
+          read: false,
+          createdAt: '2026-12-30T10:00:00Z',
+        },
+      ],
+      totalElements: 1,
+      totalPages: 1,
+      hasNext: false,
+      hasPrevious: false,
+    }),
+    getUnreadCount: vi.fn().mockResolvedValue(1),
+    markAsRead: vi.fn().mockResolvedValue({ id: 'notif-srv-1', read: true }),
+    markAllAsRead: vi.fn().mockResolvedValue({ updatedCount: 1 }),
+  },
+}));
+
 vi.mock('@/services/api/customerService', () => ({
   customerService: {
+    listSupportTickets: vi.fn().mockResolvedValue({
+      data: [],
+      isDemo: false,
+    }),
+    createSupportTicket: vi.fn().mockResolvedValue({
+      data: {
+        id: 'sup-1',
+        ticketNumber: 'PM-SUP-20261231-0001',
+        category: 'BOOKING',
+        bookingNumber: 'PM-2026-1001',
+        subject: 'Invoice help',
+        description: 'Need help with invoice download',
+        status: 'OPEN',
+        createdAt: '2026-12-31T10:00:00Z',
+      },
+      isDemo: false,
+    }),
     getProfile: vi.fn().mockResolvedValue({
       data: {
         fullName: 'Ananya Rao',
@@ -215,7 +280,9 @@ describe('Customer Portal Upgrade', () => {
     renderWithPortal(<NotificationBell />);
     fireEvent.click(screen.getByRole('button', { name: /Customer notifications/i }));
     expect(await screen.findByText('Notifications')).toBeInTheDocument();
-    expect(screen.getByText(/Package in transit/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Package in transit/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mark all/i }));
+    await waitFor(() => expect(customerNotificationService.markAllAsRead).toHaveBeenCalledTimes(1));
   });
 
   it('renders Razorpay payment actions and receipts on CustomerPaymentsPage', async () => {
@@ -224,12 +291,29 @@ describe('Customer Portal Upgrade', () => {
     expect(screen.getByText('PM-2026-1000')).toBeInTheDocument();
   });
 
-  it('submits support requests on CustomerSupportPage', async () => {
+  it('submits support requests and displays FAQs on CustomerSupportPage', async () => {
     renderWithPortal(<CustomerSupportPage />);
-    fireEvent.change(screen.getByLabelText(/Issue Details/i), {
+    expect(screen.getByText(/Frequently Asked Questions/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Category/i), {
+      target: { value: 'BOOKING' },
+    });
+    fireEvent.change(screen.getByLabelText(/Booking number/i), {
+      target: { value: 'PM-2026-1001' },
+    });
+    fireEvent.change(screen.getByLabelText(/Subject/i), {
+      target: { value: 'Invoice help' },
+    });
+    fireEvent.change(screen.getByLabelText(/Description/i), {
       target: { value: 'Need help with invoice download' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Submit Support Request/i }));
-    expect(await screen.findByText(/Issue logged locally for review/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Submit ticket/i }));
+    expect(await screen.findByText(/Need help with invoice download/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/PM-SUP-20261231-0001/).length).toBeGreaterThan(0);
+    expect(customerSupportService.create).toHaveBeenCalledWith({
+      category: 'BOOKING',
+      bookingNumber: 'PM-2026-1001',
+      subject: 'Invoice help',
+      description: 'Need help with invoice download',
+    });
   });
 });

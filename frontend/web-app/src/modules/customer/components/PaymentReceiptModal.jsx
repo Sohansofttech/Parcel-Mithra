@@ -22,8 +22,9 @@ import { ROUTES } from '@/constants/appConstants';
 import { getStopAddress } from '@/modules/customer/utils/bookingHelpers';
 import { formatCurrencyINR, formatDateTime } from '@/utils/formatters';
 
-function resolveReceiptStatus(rawStatus, isDemo) {
+function resolveReceiptStatus(rawStatus, isDemo, method) {
   const normalized = String(rawStatus || '').trim().toUpperCase();
+  const normalizedMethod = String(method || '').trim().toUpperCase();
   if (isDemo || normalized === 'DEMO_SIMULATED') {
     return {
       label: 'DEMO (SIMULATED)',
@@ -49,6 +50,15 @@ function resolveReceiptStatus(rawStatus, isDemo) {
       badgeClass: 'border-rose-200 bg-rose-50 text-rose-700',
       bannerClass: 'border-rose-200 bg-rose-50/70 text-rose-900',
       Icon: XCircle,
+    };
+  }
+  if (normalizedMethod === 'CASH_ON_DELIVERY') {
+    return {
+      label: 'PENDING',
+      thankYou: 'Cash on Delivery selected — payment is pending confirmation upon collection at drop-off.',
+      badgeClass: 'border-amber-200 bg-amber-50 text-amber-800',
+      bannerClass: 'border-amber-200 bg-amber-50/70 text-amber-900',
+      Icon: Clock,
     };
   }
   return {
@@ -81,7 +91,8 @@ export function PaymentReceiptModal({ transaction, booking = null, customer = nu
 
   if (!transaction) return null;
 
-  const statusMeta = resolveReceiptStatus(transaction.status, Boolean(transaction.isDemo));
+  const paymentMethod = transaction.paymentMethod || transaction.method || (transaction.razorpayOrderId ? 'RAZORPAY' : '—');
+  const statusMeta = resolveReceiptStatus(transaction.status, Boolean(transaction.isDemo), paymentMethod);
   const StatusIcon = statusMeta.Icon;
 
   const receiptNumber = buildReceiptNumber(transaction, booking);
@@ -90,7 +101,6 @@ export function PaymentReceiptModal({ transaction, booking = null, customer = nu
   const bookingRef =
     booking?.bookingNumber || transaction.bookingNumber || transaction.bookingId || '—';
   const paidTimestamp = transaction.paidAt || transaction.createdAt;
-  const paymentMethod = transaction.method || (transaction.razorpayOrderId ? 'RAZORPAY' : '—');
   const totalAmount = Number(transaction.amountInr ?? booking?.quotedAmountInr ?? 0);
 
   const pickupAddress = booking?.stops?.length ? getStopAddress(booking.stops, 'PICKUP') : '—';

@@ -87,7 +87,24 @@ public class DriverService {
         }
         driver.setOperatingCity(request.operatingCity().trim());
 
-        return mapper.toProfileResponse(requireDriverRepository().save(driver), profile);
+        DriverProfile saved = requireDriverRepository().save(driver);
+        com.logistics.platform.events.OperationalEventService.emit(
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "driver:profile_updated:" + saved.getId() + ":" + System.currentTimeMillis(),
+                        "DRIVER_PROFILE_UPDATED",
+                        com.logistics.platform.events.AdminEventCategory.DRIVERS,
+                        userId,
+                        "DRIVER",
+                        null,
+                        "DRIVER",
+                        saved.getId(),
+                        "Driver Profile Updated",
+                        "Driver " + (profile != null && profile.getFullName() != null ? profile.getFullName() : userId) + " updated profile (" + saved.getOperatingCity() + ").",
+                        "/super-admin/drivers",
+                        java.util.Map.of("driverId", saved.getId().toString())
+                )
+        );
+        return mapper.toProfileResponse(saved, profile);
     }
 
     @Transactional
@@ -108,9 +125,27 @@ public class DriverService {
         driver.setOperatingCity(request.operatingCity().trim());
         if (driver.getKycStatus() != KycStatus.APPROVED) {
             driver.setKycStatus(KycStatus.PENDING);
+            driver.setAvailabilityStatus(DriverAvailability.OFFLINE);
         }
 
-        return mapper.toProfileResponse(requireDriverRepository().save(driver), profile);
+        DriverProfile saved = requireDriverRepository().save(driver);
+        com.logistics.platform.events.OperationalEventService.emit(
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "driver:onboarding:" + saved.getId() + ":" + System.currentTimeMillis(),
+                        "DRIVER_APPLICATION_SUBMITTED",
+                        com.logistics.platform.events.AdminEventCategory.DRIVERS,
+                        userId,
+                        "CUSTOMER",
+                        null,
+                        "DRIVER",
+                        saved.getId(),
+                        "Driver Application Submitted — " + (profile != null && profile.getFullName() != null ? profile.getFullName() : userId),
+                        (profile != null && profile.getFullName() != null ? profile.getFullName() : userId) + " submitted driver onboarding details (" + saved.getOperatingCity() + ").",
+                        "/super-admin/kyc",
+                        java.util.Map.of("driverId", saved.getId().toString(), "city", saved.getOperatingCity())
+                )
+        );
+        return mapper.toProfileResponse(saved, profile);
     }
 
     @Transactional
@@ -135,7 +170,24 @@ public class DriverService {
         }
 
         driver.setAvailabilityStatus(next);
-        return mapper.toProfileResponse(requireDriverRepository().save(driver), profile);
+        DriverProfile saved = requireDriverRepository().save(driver);
+        com.logistics.platform.events.OperationalEventService.emit(
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "driver:availability:" + saved.getId() + ":" + next.name() + ":" + System.currentTimeMillis(),
+                        "DRIVER_AVAILABILITY_CHANGED",
+                        com.logistics.platform.events.AdminEventCategory.DRIVERS,
+                        userId,
+                        "DRIVER",
+                        null,
+                        "DRIVER",
+                        saved.getId(),
+                        "Driver Availability: " + next.name(),
+                        "Driver " + (profile != null && profile.getFullName() != null ? profile.getFullName() : userId) + " changed availability to " + next.name() + ".",
+                        "/super-admin/drivers",
+                        java.util.Map.of("driverId", saved.getId().toString(), "availability", next.name())
+                )
+        );
+        return mapper.toProfileResponse(saved, profile);
     }
 
     @Transactional(readOnly = true)

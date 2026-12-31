@@ -23,15 +23,59 @@ public record CustomerTrackingResponse(
         AssignedDriverSummary driver,
         List<TripStopView> stops,
         List<TrackingEventView> events,
-        LatestLocationView latestLocation
+        LatestLocationView latestLocation,
+        ProofOfDeliverySummary proofOfDelivery,
+        CustomerReviewSummary review
 ) {
+    public CustomerTrackingResponse(
+            UUID bookingId,
+            String bookingNumber,
+            String status,
+            String vehicleCategory,
+            BigDecimal estimatedDistanceKm,
+            Integer estimatedDurationMin,
+            Instant startedAt,
+            Instant completedAt,
+            AssignedDriverSummary driver,
+            List<TripStopView> stops,
+            List<TrackingEventView> events,
+            LatestLocationView latestLocation
+    ) {
+        this(
+                bookingId,
+                bookingNumber,
+                status,
+                vehicleCategory,
+                estimatedDistanceKm,
+                estimatedDurationMin,
+                startedAt,
+                completedAt,
+                driver,
+                stops,
+                events,
+                latestLocation,
+                null,
+                null
+        );
+    }
+
     public record AssignedDriverSummary(
             String driverName,
+            String phone,
             BigDecimal ratingAvg,
             String vehicleRegistrationNumber,
             String vehicleMake,
             String vehicleModel
     ) {
+        public AssignedDriverSummary(
+                String driverName,
+                BigDecimal ratingAvg,
+                String vehicleRegistrationNumber,
+                String vehicleMake,
+                String vehicleModel
+        ) {
+            this(driverName, null, ratingAvg, vehicleRegistrationNumber, vehicleMake, vehicleModel);
+        }
     }
 
     public record TrackingEventView(
@@ -51,6 +95,23 @@ public record CustomerTrackingResponse(
             BigDecimal speedKmph,
             BigDecimal accuracyM,
             Instant recordedAt
+    ) {
+    }
+
+    public record ProofOfDeliverySummary(
+            String recipientName,
+            String handoverReference,
+            boolean hasPhoto,
+            boolean hasSignature,
+            Instant deliveredAt
+    ) {
+    }
+
+    public record CustomerReviewSummary(
+            UUID id,
+            int rating,
+            String comment,
+            Instant createdAt
     ) {
     }
 }

@@ -47,7 +47,10 @@ export function AvailabilityControlCard({
             <h2 className="font-display text-base font-bold text-slate-900">
               Duty Availability
             </h2>
-            <AvailabilityStatusBadge status={availabilityStatus} />
+            <AvailabilityStatusBadge
+              status={availabilityStatus}
+              kycStatus={kycStatus}
+            />
           </div>
           <p className="text-sm text-slate-600">
             {isOnTrip

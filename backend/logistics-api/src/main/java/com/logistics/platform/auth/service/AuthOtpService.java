@@ -258,6 +258,17 @@ public class AuthOtpService {
         RoleName role = portalAccessPolicy.parseRequestedPortal(request.requestedPortal());
         boolean assignedRole = hasAssignedRole(userId, role)
                 || (role == RoleName.CUSTOMER && RoleName.CUSTOMER.name().equals(user.role()));
+
+        // A new applicant is provisioned as CUSTOMER. OTP alone never grants DRIVER:
+        // existing drivers need both an assigned DB role and approved KYC.
+        if (role == RoleName.DRIVER) {
+            boolean customerRoleAssigned = hasAssignedRole(userId, RoleName.CUSTOMER)
+                    || RoleName.CUSTOMER.name().equals(user.role());
+            role = DriverPortalLoginPolicy.resolve(
+                    role, assignedRole, customerRoleAssigned, user.driverId(), user.driverKycStatus()
+            );
+            assignedRole = role == RoleName.CUSTOMER ? customerRoleAssigned : assignedRole;
+        }
         if (!portalAccessPolicy.isAuthorizedForPortal(role, tenDigits, assignedRole)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "PORTAL_ACCESS_DENIED",
                     "This account is not authorized for the selected portal.");

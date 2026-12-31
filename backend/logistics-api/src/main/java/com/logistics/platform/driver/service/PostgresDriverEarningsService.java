@@ -78,12 +78,16 @@ public class PostgresDriverEarningsService implements DriverEarningsService {
                         rs.getString("currency"),
                         rs.getString("bank_account_masked"),
                         rs.getString("ifsc_code"),
-                        rs.getString("status"),
+                        apiPayoutStatus(rs.getString("status")),
                         toInstant(rs.getTimestamp("initiated_at")),
                         toInstant(rs.getTimestamp("settled_at"))
                 ),
                 driverId
         );
+    }
+
+    private static String apiPayoutStatus(String status) {
+        return "INITIATED".equals(status) ? "PENDING" : "PROCESSED".equals(status) ? "SUCCESSFUL" : status;
     }
 
     public static String normalizePeriod(String period) {

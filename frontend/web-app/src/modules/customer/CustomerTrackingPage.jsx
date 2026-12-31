@@ -294,8 +294,8 @@ export function CustomerTrackingPage() {
   const isCompletedTrip = effectiveStatus === BOOKING_STATUS.COMPLETED;
   const podSummary = tracking?.proofOfDelivery || null;
   const submittedReview = selectedBooking?.bookingId
-    ? submittedReviews[selectedBooking.bookingId]
-    : null;
+    ? submittedReviews[selectedBooking.bookingId] || tracking?.review || null
+    : tracking?.review || null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">

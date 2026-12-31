@@ -111,6 +111,7 @@ public class SecurityConfig {
                     auth
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/admin/**").hasRole("SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/payments/admin/**").hasRole("SUPER_ADMIN")
+                            .requestMatchers(HttpMethod.POST, ApiConstants.API_V1_PREFIX + "/driver/apply").authenticated()
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/driver/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/drivers/**").hasAnyRole("DRIVER", "SUPER_ADMIN")
                             .requestMatchers(ApiConstants.API_V1_PREFIX + "/customers/**").hasAnyRole("CUSTOMER", "SUPER_ADMIN")

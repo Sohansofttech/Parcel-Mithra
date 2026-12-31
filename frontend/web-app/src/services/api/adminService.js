@@ -56,6 +56,48 @@ export const adminApi = {
   getKycQueue: (params, signal) =>
     apiClient.get('/admin/kyc', { params: cleanParams(params), signal }).then((res) => res.data),
 
+  getPendingDriverProfiles: (signal) =>
+    apiClient.get('/admin/drivers/pending', { signal }).then((res) => res.data),
+
+  getDriverKycDocuments: (driverId, signal) =>
+    apiClient.get(`/admin/drivers/${driverId}/documents`, { signal }).then((res) => res.data),
+
+  getDriverDocumentPreview: (driverId, documentId) =>
+    apiClient.get(`/admin/drivers/${driverId}/documents/${documentId}/download`).then((res) => res.data),
+
+  getDriverDocumentFile: (driverId, documentId, download = false, signal) =>
+    apiClient
+      .get(`/admin/drivers/${driverId}/documents/${documentId}/file`, {
+        params: download ? { download: true } : undefined,
+        responseType: 'blob',
+        signal,
+      })
+      .then((res) => res),
+
+  finalizeDriverKyc: (driverId, payload) =>
+    apiClient.put(`/admin/drivers/${driverId}/kyc`, payload).then((res) => res.data),
+
+  getVehicleDocuments: (vehicleId, signal) =>
+    apiClient.get(`/admin/vehicles/${vehicleId}/documents`, { signal }).then((res) => res.data),
+
+  getVehicleDocumentPreview: (vehicleId, documentId) =>
+    apiClient.get(`/admin/vehicles/${vehicleId}/documents/${documentId}/download`).then((res) => res.data),
+
+  getVehicleDocumentFile: (vehicleId, documentId, download = false, signal) =>
+    apiClient
+      .get(`/admin/vehicles/${vehicleId}/documents/${documentId}/file`, {
+        params: download ? { download: true } : undefined,
+        responseType: 'blob',
+        signal,
+      })
+      .then((res) => res),
+
+  reviewVehicle: (vehicleId, payload) =>
+    apiClient.put(`/admin/vehicles/${vehicleId}/compliance`, payload).then((res) => res.data),
+
+  reviewVehicleDocument: (vehicleId, documentId, payload) =>
+    apiClient.put(`/admin/vehicles/${vehicleId}/documents/${documentId}/review`, payload).then((res) => res.data),
+
   approveKyc: (id, payload = {}) =>
     apiClient.post(`/admin/kyc/${id}/approve`, payload).then((res) => res.data),
 
@@ -77,8 +119,19 @@ export const adminApi = {
   getNotifications: (params, signal) =>
     apiClient.get('/admin/notifications', { params: cleanParams(params), signal }).then((res) => res.data),
 
+  getUnreadNotificationCount: (signal) =>
+    apiClient.get('/admin/notifications/unread-count', { signal }).then((res) => res.data),
+
   markNotificationRead: (id) =>
     apiClient.patch(`/admin/notifications/${id}/read`).then((res) => res.data),
+
+  markAllNotificationsRead: () =>
+    apiClient.patch('/admin/notifications/read-all').then((res) => res.data),
+
+  getNotificationsStreamUrl: () => {
+    const base = apiClient.defaults.baseURL || '';
+    return base ? `${base.replace(/\/+$/, '')}/admin/notifications/stream` : '';
+  },
 
   getAuditLogs: (params, signal) =>
     apiClient.get('/admin/audit-logs', { params: cleanParams(params), signal }).then((res) => res.data),
@@ -171,6 +224,25 @@ export const adminApi = {
 
   getPayouts: (params, signal) =>
     apiClient.get('/admin/payouts', { params: cleanParams(params), signal }).then((res) => res.data),
+
+  getCodDues: (params, signal) =>
+    apiClient.get('/admin/finance/cod', { params: cleanParams(params), signal }).then((res) => res.data),
+  getCodSettlements: (driverId, signal) =>
+    apiClient.get(`/admin/finance/cod/${driverId}/settlements`, { signal }).then((res) => res.data),
+  recordCodSettlement: (driverId, payload) =>
+    apiClient.post(`/admin/finance/cod/${driverId}/settlements`, payload).then((res) => res.data),
+  setCodAccess: (driverId, payload) =>
+    apiClient.patch(`/admin/finance/cod/${driverId}/access`, payload).then((res) => res.data),
+  getBankAccounts: (params, signal) =>
+    apiClient.get('/admin/finance/bank-accounts', { params: cleanParams(params), signal }).then((res) => res.data),
+  reviewBankAccount: (driverId, payload) =>
+    apiClient.patch(`/admin/finance/bank-accounts/${driverId}`, payload).then((res) => res.data),
+  createPayout: (payload) =>
+    apiClient.post('/admin/finance/payouts', payload).then((res) => res.data),
+  getManagedPayouts: (params, signal) =>
+    apiClient.get('/admin/finance/payouts', { params: cleanParams(params), signal }).then((res) => res.data),
+  updateManagedPayout: (id, payload) =>
+    apiClient.patch(`/admin/finance/payouts/${id}`, payload).then((res) => res.data),
 
   // I. Support & Disputes
   getSupportTicketById: (ticketId, signal) =>

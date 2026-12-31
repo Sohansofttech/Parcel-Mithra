@@ -101,6 +101,16 @@ class PostgresDriverOfferServiceTest {
     }
 
     @Test
+    void acceptOfferPropagatesKycNotApprovedException() {
+        when(dispatchService.acceptOffer(jobId, userId))
+                .thenThrow(new ApiException(HttpStatus.CONFLICT, "KYC_NOT_APPROVED", "Driver KYC must be approved"));
+
+        ApiException kycEx = assertThrows(ApiException.class, () -> service.acceptOffer(userId, jobId));
+        assertEquals(HttpStatus.CONFLICT, kycEx.getStatus());
+        assertEquals("KYC_NOT_APPROVED", kycEx.getErrorCode());
+    }
+
+    @Test
     void acceptOfferDelegatesToDispatchServiceAndReturnsActiveTripDto() throws Exception {
         stubDriverLookup();
         when(dispatchService.acceptOffer(jobId, userId)).thenReturn(new DispatchResultResponse(

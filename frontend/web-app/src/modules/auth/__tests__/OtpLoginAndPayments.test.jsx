@@ -157,6 +157,35 @@ describe('OTP-Only Login & Razorpay Customer Payments', () => {
     await waitFor(() => expect(screen.getByText(destination)).toBeInTheDocument());
   });
 
+  it('offers driver registration when a new Agent selection is verified as a customer', async () => {
+    mockSendMobileOtp.mockResolvedValue({ challengeId: 'ch-new-driver', maskedPhone: '******6048' });
+    mockVerifyOtpAndSignIn.mockResolvedValue({ id: 'u-new-driver', role: 'CUSTOMER' });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/auth/login']}>
+          <Routes>
+            <Route path="/auth/login" element={<LoginPage />} />
+            <Route path="/driver/register" element={<div>Driver application form</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent / Partner' }));
+    fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9000012345' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send 6-Digit OTP/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Send 6-Digit OTP/i }));
+    await waitFor(() => expect(screen.getByText('Enter Verification Code')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('OTP digit 1'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    await waitFor(() => expect(mockVerifyOtpAndSignIn).toHaveBeenCalledWith(expect.objectContaining({
+      requestedPortal: 'DRIVER',
+    })));
+    await waitFor(() => expect(screen.getByText('Driver application form')).toBeInTheDocument());
+  });
+
   it('does not send an OTP when reCAPTCHA token generation fails', async () => {
     mockExecuteRecaptcha.mockRejectedValue(new Error('Google security verification could not load.'));
 
@@ -303,5 +332,86 @@ describe('OTP-Only Login & Razorpay Customer Payments', () => {
 
     await waitFor(() => expect(screen.getByText('PM-20261230-UNPAID1')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /Pay ₹185 \(Test\)/i })).toBeInTheDocument();
+  });
+
+  it('excludes CASH_ON_DELIVERY bookings from Razorpay pending payments and renders Cash on Delivery status', async () => {
+    mockListMyPayments.mockResolvedValue([
+      {
+        id: 'pay-cod-1',
+        bookingId: 'bk-cod-1',
+        bookingNumber: 'PM-COD-001',
+        amountInr: 120,
+        paymentMethod: 'CASH_ON_DELIVERY',
+        status: 'PENDING',
+        razorpayOrderId: null,
+        signatureVerified: false,
+        createdAt: '2026-12-30T10:00:00Z',
+      },
+    ]);
+    mockGetBookings.mockResolvedValue({
+      data: {
+        items: [
+          {
+            bookingId: 'bk-cod-1',
+            bookingNumber: 'PM-COD-001',
+            status: 'SEARCHING_DRIVER',
+            quotedAmountInr: 120,
+          },
+        ],
+      },
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <CustomerPaymentsPage />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    await waitFor(() => expect(screen.getByText('PM-COD-001')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Pay ₹120 \(Test\)/i })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Cash on Delivery/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports driver-apply redirect flow on LoginPage and routes back to /driver/apply', async () => {
+    mockSendMobileOtp.mockResolvedValue({
+      challengeId: 'ch-drv-1',
+      maskedPhone: '******1111',
+      resendAfterSeconds: 60,
+    });
+    mockVerifyOtpAndSignIn.mockResolvedValue({
+      id: 'u-cust-drv',
+      role: 'CUSTOMER',
+      fullName: 'New Rider',
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/auth/login',
+              state: { from: { pathname: '/driver/apply' }, intent: 'driver' },
+            },
+          ]}
+        >
+          <Routes>
+            <Route path="/auth/login" element={<LoginPage />} />
+            <Route path="/driver/apply" element={<div>Driver Application Screen</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9876541111' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Send 6-Digit OTP/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Send 6-Digit OTP/i }));
+
+    await waitFor(() => expect(screen.getByText('Enter Verification Code')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('OTP digit 1'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    expect(await screen.findByText('Driver Application Screen')).toBeInTheDocument();
   });
 });

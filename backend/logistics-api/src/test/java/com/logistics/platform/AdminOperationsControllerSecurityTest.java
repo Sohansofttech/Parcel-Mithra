@@ -4,6 +4,7 @@ import com.logistics.platform.admin.dto.AdminOpsDtos.DashboardOverviewDto;
 import com.logistics.platform.admin.dto.AdminOpsDtos.PayoutSummaryDto;
 import com.logistics.platform.admin.dto.AdminOpsDtos.SystemHealthDto;
 import com.logistics.platform.admin.service.AdminOperationsService;
+import com.logistics.platform.admin.service.AdminFinanceService;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.PageResponse;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -47,6 +49,9 @@ class AdminOperationsControllerSecurityTest {
     @MockitoBean
     private AdminOperationsService adminOperationsService;
 
+    @MockitoBean
+    private AdminFinanceService adminFinanceService;
+
     private static <T> PageResponse<T> emptyPage() {
         return new PageResponse<>(List.of(), 0, 20, 0L, 0, false, false);
     }
@@ -67,6 +72,7 @@ class AdminOperationsControllerSecurityTest {
             "/admin/reports",
             "/admin/audit-logs/search",
             "/admin/system/health"
+            ,"/admin/finance/cod", "/admin/finance/bank-accounts", "/admin/finance/payouts"
     })
     void unauthenticatedRequestsAreRejectedWith401(String path) throws Exception {
         mockMvc.perform(get(ApiConstants.API_V1_PREFIX + path))
@@ -85,6 +91,7 @@ class AdminOperationsControllerSecurityTest {
             "/admin/payouts/summary",
             "/admin/reports",
             "/admin/system/health"
+            ,"/admin/finance/cod", "/admin/finance/bank-accounts", "/admin/finance/payouts"
     })
     @WithMockUser(roles = "CUSTOMER")
     void customerCannotAccessSuperAdminEndpoints(String path) throws Exception {
@@ -100,6 +107,15 @@ class AdminOperationsControllerSecurityTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/admin/pricing-rules"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "SUPER_ADMIN")
+    void superAdminCanReachFinanceEndpoints() throws Exception {
+        when(adminFinanceService.listCodDrivers(anyString(), anyInt(), anyInt())).thenReturn(emptyPage());
+        mockMvc.perform(get(ApiConstants.API_V1_PREFIX + "/admin/finance/cod"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
     }
 
     @Test

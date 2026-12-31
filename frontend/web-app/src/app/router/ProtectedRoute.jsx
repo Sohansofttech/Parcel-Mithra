@@ -24,7 +24,7 @@ import { isCustomerPreviewDismissed, isCustomerPreviewEnabled } from '@/utils/cu
  * Backend APIs remain protected by Spring Security regardless of frontend route guards.
  */
 export function ProtectedRoute({ allowedRoles = [], children }) {
-  const { isAuthenticated, isAuthConfigured, isCustomerPreview, role, loading } = useAuth();
+  const { isAuthenticated, isAuthConfigured, isCustomerPreview, role, user, loading } = useAuth();
   const location = useLocation();
 
   const isLocalAdminDashboardPreview =
@@ -38,6 +38,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     allowedRoles.includes(ROLES.CUSTOMER);
 
   const isLocalCustomerDemo =
+    !isAuthenticated &&
     LOCAL_CUSTOMER_DEMO_MODE &&
     !isCustomerPreviewDismissed() &&
     allowedRoles.includes(ROLES.CUSTOMER);
@@ -75,7 +76,14 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     return <Navigate to={ROUTES.LOGIN} state={{ from: location }} replace />;
   }
 
-  if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
+  const effectiveRoles =
+    Array.isArray(user?.roles) && user.roles.length > 0
+      ? user.roles
+      : role
+        ? [role]
+        : [];
+
+  if (allowedRoles.length > 0 && !allowedRoles.some((allowed) => effectiveRoles.includes(allowed))) {
     return <Navigate to={ROUTES.UNAUTHORIZED} replace />;
   }
 

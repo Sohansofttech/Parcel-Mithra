@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -33,6 +33,7 @@ import {
 import { formatCurrencyINR, formatDateTime, formatErrorMessage, formatNumber } from '@/utils/formatters';
 import { ApiErrorBanner, KpiCard, PageHeader } from './components/AdminUi';
 import { DualLineSparkChart, MiniBarChart, RevenueBarChart, StatusDistributionBars } from './components/AdminCharts';
+import { useAdminRealtime } from './context/AdminRealtimeContext';
 
 function dashboardPayload(response) {
   // adminApi returns the Spring ApiResponse envelope. Accept the DTO directly as
@@ -57,6 +58,8 @@ const listOrEmpty = (value) => (Array.isArray(value) ? value : []);
 
 export function AdminHomePage() {
   const { accessToken, role, isAuthConfigured, loading: authLoading } = useAuth();
+  const { refreshVersion } = useAdminRealtime();
+  const lastRefreshVersionRef = useRef(refreshVersion);
   const hasSuperAdminSession = Boolean(accessToken && role === 'SUPER_ADMIN');
   const localPreview = LOCAL_ADMIN_DASHBOARD_PREVIEW && !hasSuperAdminSession;
   const useDevEndpoint = localPreview || (IS_DEV_DIRECT_PORTAL_MODE && !hasSuperAdminSession);
@@ -120,6 +123,18 @@ export function AdminHomePage() {
     return () => controller.abort();
   }, [authLoading, isAuthConfigured, hasSuperAdminSession, role, localPreview, load]);
 
+  // Auto-refresh live KPIs & tables whenever the backend pushes a committed operational event
+  useEffect(() => {
+    if (refreshVersion === lastRefreshVersionRef.current) return undefined;
+    lastRefreshVersionRef.current = refreshVersion;
+    if (authLoading || (!localPreview && !IS_DEV_DIRECT_PORTAL_MODE && !hasSuperAdminSession)) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [refreshVersion, authLoading, localPreview, hasSuperAdminSession, load]);
+
   const d = overview;
   const countMetric = (value) => formatNumber(value ?? 0);
   const currencyMetric = (value) => formatCurrencyINR(value ?? 0);
@@ -156,6 +171,11 @@ export function AdminHomePage() {
         { label: 'Open Disputes', value: countMetric(d.openDisputes), icon: AlertTriangle, tone: Number(d.openDisputes || 0) > 0 ? 'danger' : 'default', to: ROUTES.SUPER_ADMIN_SUPPORT },
         { label: 'Platform Commission', value: currencyMetric(d.platformCommissionInr), icon: Wallet, to: ROUTES.SUPER_ADMIN_PAYOUTS },
         { label: 'Agent Payouts', value: currencyMetric(d.agentPayoutsInr), icon: Wallet, to: ROUTES.SUPER_ADMIN_PAYOUTS },
+        { label: 'Pending Vehicle Approvals', value: countMetric(d.pendingVehicleApprovals), icon: Truck, tone: Number(d.pendingVehicleApprovals || 0) > 0 ? 'warning' : 'default', to: ROUTES.SUPER_ADMIN_VEHICLES },
+        { label: 'Pending Bank Approvals', value: countMetric(d.pendingBankApprovals), icon: CreditCard, tone: Number(d.pendingBankApprovals || 0) > 0 ? 'warning' : 'default', to: ROUTES.SUPER_ADMIN_PAYOUTS },
+        { label: 'Outstanding COD', value: currencyMetric(d.outstandingCodInr), icon: IndianRupee, tone: Number(d.outstandingCodInr || 0) > 0 ? 'warning' : 'default', to: ROUTES.SUPER_ADMIN_PAYOUTS },
+        { label: 'Pending Payouts', value: countMetric(d.pendingPayouts), icon: Wallet, tone: Number(d.pendingPayouts || 0) > 0 ? 'warning' : 'default', to: ROUTES.SUPER_ADMIN_PAYOUTS },
+        { label: 'Open Support Tickets', value: countMetric(d.openSupportTickets), icon: AlertTriangle, tone: Number(d.openSupportTickets || 0) > 0 ? 'warning' : 'default', to: ROUTES.SUPER_ADMIN_SUPPORT },
       ]
     : devSummary
       ? [

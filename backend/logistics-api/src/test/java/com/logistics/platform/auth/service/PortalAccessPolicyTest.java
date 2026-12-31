@@ -71,4 +71,18 @@ class PortalAccessPolicyTest {
 
         assertThat(new PortalAccessPolicy(properties, test).isDevTestSharedPortalPhone("8884176048")).isFalse();
     }
+
+    @Test
+    void productionAdminAccessRequiresAssignedDatabaseRoleEvenForTheConfiguredDevTestPhone() {
+        AppIntegrationProperties properties = new AppIntegrationProperties();
+        properties.getAuth().setDevTestSharedPortalsEnabled(true);
+        properties.getAuth().setDevTestSharedPortalPhone("+91 8884176048");
+        MockEnvironment prod = new MockEnvironment();
+        prod.setActiveProfiles("prod");
+        PortalAccessPolicy policy = new PortalAccessPolicy(properties, prod);
+
+        assertThat(policy.isAuthorizedForPortal(RoleName.SUPER_ADMIN, "8884176048", false)).isFalse();
+        assertThat(policy.isAuthorizedForPortal(RoleName.SUPER_ADMIN, "8884176048", true)).isTrue();
+        assertThat(policy.isAuthorizedForPortal(RoleName.SUPER_ADMIN, "8884176049", false)).isFalse();
+    }
 }

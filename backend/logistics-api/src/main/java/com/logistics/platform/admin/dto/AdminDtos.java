@@ -77,8 +77,39 @@ public final class AdminDtos {
             String verificationStatus,
             String rejectionReason,
             Instant reviewedAt,
-            Instant createdAt
+            Instant createdAt,
+            String fileName,
+            String sourceType,
+            UUID vehicleId,
+            String vehicleRegistrationNumber
     ) {
+        /** Backward-compatible 12-argument constructor for driver KYC documents. */
+        public DriverDocumentDto(
+                UUID id,
+                UUID driverId,
+                String driverName,
+                String documentType,
+                String storageBucket,
+                String storagePath,
+                String mimeType,
+                long fileSizeBytes,
+                String verificationStatus,
+                String rejectionReason,
+                Instant reviewedAt,
+                Instant createdAt
+        ) {
+            this(
+                    id, driverId, driverName, documentType, storageBucket, storagePath,
+                    mimeType, fileSizeBytes, verificationStatus, rejectionReason, reviewedAt, createdAt,
+                    extractFileName(storagePath), "DRIVER", null, null
+            );
+        }
+
+        private static String extractFileName(String path) {
+            if (path == null || path.isBlank()) return null;
+            int idx = path.lastIndexOf('/');
+            return idx >= 0 && idx < path.length() - 1 ? path.substring(idx + 1) : path;
+        }
     }
 
     public record DriverDetailDto(
@@ -99,6 +130,9 @@ public final class AdminDtos {
             String model,
             BigDecimal payloadCapacityKg,
             String complianceStatus,
+            Instant complianceReviewedAt,
+            UUID complianceReviewedBy,
+            String complianceRejectionReason,
             boolean available,
             boolean active,
             Instant createdAt
@@ -211,7 +245,10 @@ public final class AdminDtos {
             String ticketNumber,
             UUID requesterId,
             String requesterName,
+            String requesterRole,
+            String requesterPhoneMasked,
             UUID bookingId,
+            String bookingNumber,
             String category,
             String subject,
             String priority,
@@ -240,8 +277,32 @@ public final class AdminDtos {
             String body,
             boolean read,
             Instant readAt,
-            Instant createdAt
+            Instant createdAt,
+            UUID bookingId,
+            String resourceType,
+            UUID resourceId,
+            String severity,
+            String actionUrl,
+            String eventKey
     ) {
+        public AdminNotificationDto(
+                UUID id,
+                String channel,
+                String category,
+                String title,
+                String body,
+                boolean read,
+                Instant readAt,
+                Instant createdAt
+        ) {
+            this(id, channel, category, title, body, read, readAt, createdAt, null, null, null, "INFO", null, null);
+        }
+    }
+
+    public record AdminUnreadCountDto(long unreadCount) {
+    }
+
+    public record AdminMarkAllReadDto(int updatedCount) {
     }
 
     public record AuditLogDto(

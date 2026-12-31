@@ -80,7 +80,7 @@ class SuperAdminRouteInventoryTest {
         ));
         when(adminQueryService.listCustomers(any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listDrivers(any(), any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
-        when(adminQueryService.listKycQueue(any(), anyInt(), anyInt())).thenReturn(emptyPage());
+        when(adminQueryService.listKycQueue(any(), any(), any(), anyBoolean(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listVehicles(any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listBookings(any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listServiceZones()).thenReturn(List.of());

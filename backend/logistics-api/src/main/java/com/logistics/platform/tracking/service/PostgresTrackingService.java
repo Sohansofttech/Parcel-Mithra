@@ -6,7 +6,9 @@ import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.tracking.dto.CustomerTrackingResponse;
 import com.logistics.platform.tracking.dto.CustomerTrackingResponse.AssignedDriverSummary;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.CustomerReviewSummary;
 import com.logistics.platform.tracking.dto.CustomerTrackingResponse.LatestLocationView;
+import com.logistics.platform.tracking.dto.CustomerTrackingResponse.ProofOfDeliverySummary;
 import com.logistics.platform.tracking.dto.CustomerTrackingResponse.TrackingEventView;
 import com.logistics.platform.tracking.dto.DriverActiveTripResponse;
 import com.logistics.platform.tracking.dto.DriverActiveTripResponse.TripStopView;
@@ -224,6 +226,24 @@ public class PostgresTrackingService implements TrackingService {
                 this::mapBookingTripRow,
                 bookingId
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "trip:status:" + bookingId + ":" + nextStatus.name(),
+                        "TRIP_STATUS_CHANGED",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        nextStatus == BookingStatus.CANCELLED_BY_DRIVER ? "WARNING" : "INFO",
+                        authenticatedUserId,
+                        "DRIVER",
+                        bookingId,
+                        "BOOKING",
+                        bookingId,
+                        "Trip " + nextStatus.name().replace('_', ' ') + " — " + updated.bookingNumber(),
+                        eventDescription,
+                        "/super-admin/live-tracking",
+                        java.util.Map.of("bookingNumber", updated.bookingNumber(), "status", nextStatus.name())
+                )
+        );
         return toActiveTripResponse(updated, updated.status());
     }
 
@@ -342,6 +362,12 @@ public class PostgresTrackingService implements TrackingService {
         LatestLocationView latestLocation = (ACTIVE_TRIP_STATUSES.contains(status) && booking.driverId() != null)
                 ? loadLatestLocation(bookingId, booking.driverId())
                 : null;
+        ProofOfDeliverySummary proofOfDelivery = status == BookingStatus.COMPLETED
+                ? loadProofOfDelivery(bookingId)
+                : null;
+        CustomerReviewSummary review = status == BookingStatus.COMPLETED
+                ? loadCustomerReview(bookingId)
+                : null;
 
         return new CustomerTrackingResponse(
                 booking.id(),
@@ -355,7 +381,9 @@ public class PostgresTrackingService implements TrackingService {
                 driverSummary,
                 stops,
                 events,
-                latestLocation
+                latestLocation,
+                proofOfDelivery,
+                review
         );
     }
 
@@ -507,13 +535,14 @@ public class PostgresTrackingService implements TrackingService {
             return null;
         }
         List<AssignedDriverSummary> rows = jdbc.query(
-                "SELECT p.full_name, dp.rating_avg, v.registration_number, v.make, v.model " +
+                "SELECT p.full_name, p.phone, dp.rating_avg, v.registration_number, v.make, v.model " +
                 "FROM public.driver_profiles dp " +
                 "JOIN public.profiles p ON p.id = dp.user_id " +
                 "LEFT JOIN public.vehicles v ON v.id = ? " +
                 "WHERE dp.id = ?",
                 (rs, i) -> new AssignedDriverSummary(
                         rs.getString("full_name"),
+                        maskPhone(rs.getString("phone")),
                         rs.getBigDecimal("rating_avg"),
                         rs.getString("registration_number"),
                         rs.getString("make"),
@@ -523,6 +552,50 @@ public class PostgresTrackingService implements TrackingService {
                 driverId
         );
         return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private ProofOfDeliverySummary loadProofOfDelivery(UUID bookingId) {
+        List<ProofOfDeliverySummary> rows = jdbc.query(
+                "SELECT recipient_name, handover_reference, " +
+                "(photo_storage_path IS NOT NULL AND photo_storage_path <> '') AS has_photo, " +
+                "(signature_storage_path IS NOT NULL AND signature_storage_path <> '') AS has_signature, " +
+                "delivered_at " +
+                "FROM public.delivery_proofs WHERE booking_id = ? LIMIT 1",
+                (rs, i) -> new ProofOfDeliverySummary(
+                        rs.getString("recipient_name"),
+                        rs.getString("handover_reference"),
+                        rs.getBoolean("has_photo"),
+                        rs.getBoolean("has_signature"),
+                        toInstant(rs.getTimestamp("delivered_at"))
+                ),
+                bookingId
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private CustomerReviewSummary loadCustomerReview(UUID bookingId) {
+        List<CustomerReviewSummary> rows = jdbc.query(
+                "SELECT id, rating, comment, created_at FROM public.reviews WHERE booking_id = ? LIMIT 1",
+                (rs, i) -> new CustomerReviewSummary(
+                        rs.getObject("id", UUID.class),
+                        rs.getInt("rating"),
+                        rs.getString("comment"),
+                        toInstant(rs.getTimestamp("created_at"))
+                ),
+                bookingId
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.length() < 4) {
+            return "****";
+        }
+        return "******" + digits.substring(digits.length() - 4);
     }
 
     private List<TrackingEventView> loadTrackingEvents(UUID bookingId) {

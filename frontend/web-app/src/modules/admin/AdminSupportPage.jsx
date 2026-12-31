@@ -23,6 +23,7 @@ export function AdminSupportPage() {
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [nextStatus, setNextStatus] = useState('');
+  const [nextPriority, setNextPriority] = useState('MEDIUM');
   const [resolutionNotes, setResolutionNotes] = useState('');
   const [messageBody, setMessageBody] = useState('');
   const [isInternal, setIsInternal] = useState(false);
@@ -61,6 +62,7 @@ export function AdminSupportPage() {
       const res = type === 'tickets' ? await adminApi.getSupportTicketById(id) : await adminApi.getDisputeById(id);
       setDetail(res.data);
       setNextStatus(type === 'tickets' ? res.data?.ticket?.status : res.data?.dispute?.status);
+      setNextPriority(res.data?.ticket?.priority || 'MEDIUM');
       setResolutionNotes(res.data?.resolutionNotes || '');
     } catch (err) {
       toast.error(formatErrorMessage(err));
@@ -75,7 +77,7 @@ export function AdminSupportPage() {
     setSaving(true);
     try {
       if (detailType === 'tickets') {
-        await adminApi.updateSupportTicket(detail.ticket.id, { status: nextStatus, resolutionNotes: resolutionNotes.trim() || undefined });
+        await adminApi.updateSupportTicket(detail.ticket.id, { status: nextStatus, priority: nextPriority, resolutionNotes: resolutionNotes.trim() || undefined });
         toast.success('Support ticket updated.');
         openDetail('tickets', detail.ticket.id);
       } else {
@@ -128,7 +130,7 @@ export function AdminSupportPage() {
             <>
               <option value="OPEN">OPEN</option>
               <option value="IN_PROGRESS">IN_PROGRESS</option>
-              <option value="WAITING_USER">WAITING_USER</option>
+              <option value="WAITING_FOR_USER">WAITING_FOR_USER</option>
               <option value="RESOLVED">RESOLVED</option>
               <option value="CLOSED">CLOSED</option>
             </>
@@ -166,7 +168,7 @@ export function AdminSupportPage() {
               <tbody className="divide-y divide-slate-200">
                 {result.items.map((row) => (
                   <tr key={row.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-semibold text-[#0B1F4B]">{tab === 'tickets' ? row.ticketNumber : row.bookingNumber}</td>
+                    <td className="px-4 py-3 font-semibold text-[#0B1F4B]">{tab === 'tickets' ? row.ticketNumber : row.bookingNumber}{tab === 'tickets' && <div className="mt-1 text-xs font-normal text-slate-500">{row.requesterRole} · {row.requesterName}{row.requesterPhoneMasked ? ` · ${row.requesterPhoneMasked}` : ''}{row.bookingNumber ? ` · ${row.bookingNumber}` : ''}</div>}</td>
                     <td className="px-4 py-3">{tab === 'tickets' ? row.subject : row.reasonCode}</td>
                     <td className="px-4 py-3 max-w-xs truncate text-xs text-slate-600">{tab === 'tickets' ? row.priority : row.description}</td>
                     <td className="px-4 py-3"><StatusBadge tone={row.status === 'OPEN' ? 'warning' : /RESOLVED/.test(row.status) ? 'success' : 'info'}>{row.status}</StatusBadge></td>
@@ -199,6 +201,7 @@ export function AdminSupportPage() {
                       {detailType === 'tickets' ? detail.ticket.subject : `${detail.dispute.bookingNumber} — ${detail.dispute.reasonCode}`}
                     </p>
                     <p className="text-slate-600">{detailType === 'tickets' ? detail.description : detail.dispute.description}</p>
+                    {detailType === 'tickets' && <p className="text-slate-500">{detail.ticket.requesterRole} · {detail.ticket.requesterName}{detail.ticket.requesterPhoneMasked ? ` · ${detail.ticket.requesterPhoneMasked}` : ''}{detail.ticket.bookingNumber ? ` · Booking ${detail.ticket.bookingNumber}` : ''}</p>}
                     <p className="text-slate-500">Assigned: {detail.assignedToName || 'Unassigned'}</p>
                   </div>
 
@@ -210,7 +213,7 @@ export function AdminSupportPage() {
                           <>
                             <option value="OPEN">OPEN</option>
                             <option value="IN_PROGRESS">IN_PROGRESS</option>
-                            <option value="WAITING_USER">WAITING_USER</option>
+                            <option value="WAITING_FOR_USER">WAITING_FOR_USER</option>
                             <option value="RESOLVED">RESOLVED</option>
                             <option value="CLOSED">CLOSED</option>
                           </>
@@ -225,6 +228,7 @@ export function AdminSupportPage() {
                         )}
                       </select>
                     </label>
+                    {detailType === 'tickets' && <label className="block"><span className="font-semibold text-slate-700">Priority</span><select value={nextPriority} onChange={(e) => setNextPriority(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"><option value="LOW">LOW</option><option value="MEDIUM">MEDIUM</option><option value="HIGH">HIGH</option><option value="URGENT">URGENT</option></select></label>}
                     <label className="block">
                       <span className="font-semibold text-slate-700">Resolution / Internal Notes</span>
                       <textarea rows={2} value={resolutionNotes} onChange={(e) => setResolutionNotes(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />

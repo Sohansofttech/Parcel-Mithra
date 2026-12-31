@@ -6,6 +6,9 @@ import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.pricing.config.GoogleMapsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -32,18 +35,30 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
     private static final String FIELD_MASK = "routes.distanceMeters,routes.duration";
     private static final String TRAVEL_MODE_TWO_WHEELER = "TWO_WHEELER";
     private static final BigDecimal METERS_PER_KM = new BigDecimal("1000");
+    private static final double EARTH_RADIUS_KM = 6371.0088;
+    private static final double ROAD_CIRCUITY_FACTOR = 1.25;
 
     private final RestClient restClient;
     private final GoogleMapsProperties properties;
+    private final Environment environment;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public GoogleMapsRouteDistanceService(RestClient.Builder restClientBuilder, GoogleMapsProperties properties) {
-        this(buildRestClient(restClientBuilder, properties), properties);
+    public GoogleMapsRouteDistanceService(
+            RestClient.Builder restClientBuilder,
+            GoogleMapsProperties properties,
+            ObjectProvider<Environment> environmentProvider
+    ) {
+        this(buildRestClient(restClientBuilder, properties), properties, environmentProvider.getIfAvailable());
     }
 
     public GoogleMapsRouteDistanceService(RestClient restClient, GoogleMapsProperties properties) {
+        this(restClient, properties, null);
+    }
+
+    public GoogleMapsRouteDistanceService(RestClient restClient, GoogleMapsProperties properties, Environment environment) {
         this.restClient = restClient;
         this.properties = properties;
+        this.environment = environment;
     }
 
     private static RestClient buildRestClient(RestClient.Builder restClientBuilder, GoogleMapsProperties properties) {
@@ -63,6 +78,10 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
             double dropLongitude
     ) {
         if (!properties.isConfigured()) {
+            if (isDevFallbackPermitted()) {
+                log.warn("GOOGLE_MAPS_SERVER_API_KEY is missing; using dev-only Haversine route estimate.");
+                return haversineFallback(pickupLatitude, pickupLongitude, dropLatitude, dropLongitude);
+            }
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "MAPS_NOT_CONFIGURED",
@@ -88,6 +107,19 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
                     .body(RoutesResponse.class);
         } catch (RestClientResponseException ex) {
             logSanitizedRoutesFailure(ex);
+            int statusCode = ex.getStatusCode().value();
+            if (statusCode == 401 || statusCode == 403) {
+                if (isDevFallbackPermitted()) {
+                    log.warn("Google Maps Routes API returned HTTP {} (auth rejected); using dev-only Haversine route estimate.", statusCode);
+                    return haversineFallback(pickupLatitude, pickupLongitude, dropLatitude, dropLongitude);
+                }
+                log.warn("Google Maps Routes API rejected server API key with HTTP {}", statusCode);
+                throw new ApiException(
+                        HttpStatus.BAD_GATEWAY,
+                        "MAPS_AUTH_FAILED",
+                        "Google Maps server API key was rejected (" + statusCode + "). Configure a valid GOOGLE_MAPS_SERVER_API_KEY."
+                );
+            }
             throw new ApiException(
                     HttpStatus.BAD_GATEWAY,
                     "ROUTE_SERVICE_ERROR",
@@ -118,6 +150,38 @@ public class GoogleMapsRouteDistanceService implements RouteDistanceService {
         }
 
         return parseResponse(response);
+    }
+
+    private boolean isDevFallbackPermitted() {
+        if (!properties.isAllowDevHaversineFallback()) {
+            return false;
+        }
+        if (environment == null) {
+            return false;
+        }
+        if (environment.acceptsProfiles(Profiles.of("prod"))) {
+            return false;
+        }
+        return environment.acceptsProfiles(Profiles.of("dev", "dev-db", "test"));
+    }
+
+    private static RouteMetrics haversineFallback(
+            double pickupLatitude,
+            double pickupLongitude,
+            double dropLatitude,
+            double dropLongitude
+    ) {
+        double dLat = Math.toRadians(dropLatitude - pickupLatitude);
+        double dLon = Math.toRadians(dropLongitude - pickupLongitude);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(pickupLatitude))
+                * Math.cos(Math.toRadians(dropLatitude))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        double rawKm = Math.max(1.0, EARTH_RADIUS_KM * c * ROAD_CIRCUITY_FACTOR);
+        BigDecimal distanceKm = BigDecimal.valueOf(rawKm).setScale(2, RoundingMode.HALF_UP);
+        int durationMin = Math.max(5, (int) Math.round(rawKm * 3.2));
+        return new RouteMetrics(distanceKm, durationMin);
     }
 
     private RouteMetrics parseResponse(RoutesResponse response) {

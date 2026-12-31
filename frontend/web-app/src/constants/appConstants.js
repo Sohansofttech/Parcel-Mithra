@@ -21,23 +21,29 @@ const isLocalhost =
  * - Never bypasses Spring Security, Supabase RLS, or backend SUPER_ADMIN authorization.
  * - Never exposes real PII, KYC documents, tokens, or credentials without authentication.
  */
+const isLocalAuthRequired =
+  String(import.meta.env.VITE_AUTH_REQUIRED || '').toLowerCase() === 'true';
+const isLocalDemoExplicitlyDisabled =
+  String(import.meta.env.VITE_LOCAL_DEMO_MODE || '').toLowerCase() === 'false';
+
 export const LOCAL_DEMO_MODE =
   import.meta.env.DEV &&
   isLocalhost &&
-  String(import.meta.env.VITE_LOCAL_DEMO_MODE || 'true').toLowerCase() !== 'false' &&
-  String(import.meta.env.VITE_AUTH_REQUIRED || '').toLowerCase() !== 'true';
+  !isLocalDemoExplicitlyDisabled &&
+  !isLocalAuthRequired;
 
 export const IS_DEV_DIRECT_PORTAL_MODE = LOCAL_DEMO_MODE;
 
 /**
  * Localhost-only Customer Demo Mode.
- * Allows direct access to Customer portal pages (/customer, /customer/book, etc.)
- * without email login or confirmation on localhost, even when VITE_AUTH_REQUIRED=true
- * keeps Driver/Admin auth active. Always false in production builds.
+ * Disabled whenever VITE_AUTH_REQUIRED=true, VITE_LOCAL_DEMO_MODE=false,
+ * VITE_LOCAL_CUSTOMER_DEMO_MODE=false, or in production builds.
  */
 export const LOCAL_CUSTOMER_DEMO_MODE =
   import.meta.env.DEV &&
   isLocalhost &&
+  !isLocalAuthRequired &&
+  !isLocalDemoExplicitlyDisabled &&
   String(import.meta.env.VITE_LOCAL_CUSTOMER_DEMO_MODE || 'true').toLowerCase() !== 'false';
 
 /**
@@ -113,6 +119,8 @@ export const ROUTES = Object.freeze({
   CUSTOMER_SUPPORT: '/customer/support',
   CUSTOMER_SETTINGS: '/customer/settings',
   DRIVER: '/driver',
+  DRIVER_REGISTER: '/driver/register',
+  DRIVER_APPLY: '/driver/apply',
   DRIVER_PROFILE: '/driver/profile',
   DRIVER_ONBOARDING: '/driver/onboarding',
   DRIVER_VEHICLE: '/driver/vehicle',
@@ -167,6 +175,7 @@ export const EARNING_ENTRY_TYPE = Object.freeze({
 });
 
 export const DRIVER_ROUTES = Object.freeze({
+  apply: '/driver/apply',
   dashboard: '/driver',
   profile: '/driver/profile',
   onboarding: '/driver/onboarding',

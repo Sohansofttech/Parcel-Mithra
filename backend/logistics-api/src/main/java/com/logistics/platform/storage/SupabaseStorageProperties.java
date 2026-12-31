@@ -53,7 +53,7 @@ public class SupabaseStorageProperties {
     }
 
     public static class Storage {
-        private String bucket = "parcel-mithra-private";
+        private String bucket = "driver-documents";
         private int signedUrlTtlSeconds = 300;
 
         public String getBucket() {

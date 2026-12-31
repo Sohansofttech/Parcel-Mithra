@@ -2,7 +2,9 @@ package com.logistics.platform.driver.service;
 
 import com.logistics.platform.common.constants.BookingStatus;
 import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
+import com.logistics.platform.driver.dto.ApplyDriverRequest;
 import com.logistics.platform.driver.dto.DriverBankDetailsDto;
 import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
@@ -60,9 +62,150 @@ public class PostgresDriverProfileService implements DriverProfileService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
+    @Transactional
+    public DriverPortalProfileResponse applyAsDriver(UUID authenticatedUserId, ApplyDriverRequest request) {
+        if (!request.twoWheelerOnlyAccepted()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "TWO_WHEELER_DECLARATION_REQUIRED",
+                    "Confirm you operate a two-wheeler delivery vehicle (max 50 kg payload)."
+            );
+        }
+
+        String fullName = trimToNull(request.fullName());
+        String phone = trimToNull(request.phoneE164());
+        String operatingCity = trimToNull(request.operatingCity());
+        String preferredLanguage = trimToNull(request.preferredLanguage());
+
+        if (fullName == null || fullName.length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FULL_NAME", "Full name must be at least 2 characters.");
+        }
+        if (phone == null || !phone.matches("^\\+91[6-9]\\d{9}$")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHONE", "Phone number must be in Indian E.164 format (+91XXXXXXXXXX).");
+        }
+        if (operatingCity == null || !SUPPORTED_CITY.equalsIgnoreCase(operatingCity)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNSUPPORTED_CITY", "Operating city must be Bengaluru.");
+        }
+
+        List<String> normalizedZones = request.serviceAreas() != null && !request.serviceAreas().isEmpty()
+                ? normalizeServiceZones(request.serviceAreas())
+                : List.of();
+
+        List<String> accountStatuses = jdbc.query(
+                "SELECT account_status::TEXT FROM public.profiles WHERE id = ? FOR UPDATE",
+                (rs, i) -> rs.getString(1),
+                authenticatedUserId
+        );
+        if (accountStatuses.isEmpty()) {
+            throw new ResourceNotFoundException("User profile not found for authenticated user.");
+        }
+        if (!"ACTIVE".equals(accountStatuses.getFirst())) {
+            throw new ForbiddenException("Account must be ACTIVE before applying as a driver.");
+        }
+
+        try {
+            jdbc.update(
+                    "UPDATE public.profiles SET full_name = ?, phone = ? WHERE id = ?",
+                    fullName,
+                    phone,
+                    authenticatedUserId
+            );
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "PHONE_ALREADY_IN_USE",
+                    "Phone number is already registered to another account."
+            );
+        }
+
+        List<UUID> existingDriverIds = jdbc.query(
+                "SELECT id FROM public.driver_profiles WHERE user_id = ? FOR UPDATE",
+                (rs, i) -> rs.getObject("id", UUID.class),
+                authenticatedUserId
+        );
+
+        String zonesCsv = String.join(",", normalizedZones);
+        if (existingDriverIds.isEmpty()) {
+            jdbc.update(
+                    "INSERT INTO public.driver_profiles (" +
+                            "user_id, operating_city, preferred_language, kyc_status, availability_status, " +
+                            "service_areas, service_radius_km, is_active, cash_due_inr, cash_due_limit_inr, cash_jobs_blocked" +
+                            ") VALUES (?, ?, COALESCE(?, ?), 'NOT_SUBMITTED'::public.kyc_status, 'OFFLINE'::public.driver_availability, " +
+                            "COALESCE(string_to_array(NULLIF(?, ''), ','), '{}'::text[]), 5, TRUE, 0.00, 1500.00, FALSE)",
+                    authenticatedUserId,
+                    SUPPORTED_CITY,
+                    preferredLanguage,
+                    DEFAULT_LANGUAGE,
+                    zonesCsv
+            );
+        } else {
+            jdbc.update(
+                    "UPDATE public.driver_profiles " +
+                            "SET operating_city = ?, " +
+                            "preferred_language = COALESCE(?, preferred_language, ?), " +
+                            "service_areas = CASE " +
+                            "    WHEN cardinality(service_areas) = 0 AND NULLIF(?, '') IS NOT NULL " +
+                            "    THEN string_to_array(?, ',') " +
+                            "    ELSE service_areas " +
+                            "END " +
+                            "WHERE id = ?",
+                    SUPPORTED_CITY,
+                    preferredLanguage,
+                    DEFAULT_LANGUAGE,
+                    zonesCsv,
+                    zonesCsv,
+                    existingDriverIds.getFirst()
+            );
+        }
+
+        jdbc.update(
+                "INSERT INTO public.user_roles (user_id, role, assigned_by) " +
+                        "VALUES (?, 'DRIVER'::public.app_role, ?) " +
+                        "ON CONFLICT (user_id, role) DO NOTHING",
+                authenticatedUserId,
+                authenticatedUserId
+        );
+
         return loadProfileByUserId(authenticatedUserId);
+    }
+
+    @Override
+    @Transactional
+    public DriverPortalProfileResponse getProfile(UUID authenticatedUserId) {
+        DriverPortalProfileResponse profile = loadProfileByUserId(authenticatedUserId);
+        if (!"APPROVED".equals(profile.kycStatus()) && "ONLINE".equals(profile.availabilityStatus())) {
+            jdbc.update(
+                    "UPDATE public.driver_profiles " +
+                            "SET availability_status = 'OFFLINE'::public.driver_availability " +
+                            "WHERE id = ?",
+                    profile.id()
+            );
+            return new DriverPortalProfileResponse(
+                    profile.id(),
+                    profile.profileId(),
+                    profile.fullName(),
+                    profile.email(),
+                    profile.phoneE164(),
+                    profile.emergencyContact(),
+                    profile.operatingCity(),
+                    profile.preferredLanguage(),
+                    profile.role(),
+                    profile.accountStatus(),
+                    profile.kycStatus(),
+                    profile.licenseNumber(),
+                    profile.licenseExpiryDate(),
+                    "OFFLINE",
+                    profile.ratingAvg(),
+                    profile.completedTripsCount(),
+                    profile.serviceAreas(),
+                    profile.serviceRadiusKm(),
+                    profile.cashDueInr(),
+                    profile.cashDueLimitInr(),
+                    profile.cashJobsBlocked(),
+                    profile.bankDetails()
+            );
+        }
+        return profile;
     }
 
     @Override
@@ -195,6 +338,37 @@ public class PostgresDriverProfileService implements DriverProfileService {
                 targetStatus,
                 current.driverId()
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "driver:availability:" + current.driverId() + ":" + targetStatus + ":" + System.currentTimeMillis(),
+                        "DRIVER_AVAILABILITY_CHANGED",
+                        com.logistics.platform.events.AdminEventCategory.DRIVERS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "DRIVER",
+                        current.driverId(),
+                        "Driver Status: " + targetStatus,
+                        "Driver " + current.driverId() + " changed availability from " + current.availabilityStatus() + " to " + targetStatus + ".",
+                        "/super-admin/drivers",
+                        java.util.Map.of("driverId", current.driverId().toString(), "from", current.availabilityStatus(), "to", targetStatus)
+                )
+        );
+
+        if ("ONLINE".equals(targetStatus)) {
+            jdbc.update(
+                    "UPDATE public.vehicles SET is_available = TRUE " +
+                    "WHERE driver_id = ? AND compliance_status = 'APPROVED'::public.kyc_status " +
+                    "  AND is_active = TRUE AND is_available = FALSE " +
+                    "  AND NOT EXISTS (" +
+                    "      SELECT 1 FROM public.bookings b " +
+                    "      WHERE b.vehicle_id = public.vehicles.id " +
+                    "        AND b.status IN " + ACTIVE_TRIP_STATUSES_SQL +
+                    "  )",
+                    current.driverId()
+            );
+        }
 
         return loadProfileByUserId(authenticatedUserId);
     }
@@ -265,13 +439,31 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         "account_number_masked = EXCLUDED.account_number_masked, " +
                         "ifsc_code = EXCLUDED.ifsc_code, " +
                         "upi_id = EXCLUDED.upi_id, " +
-                        "verification_status = 'PENDING'::public.kyc_status",
+                        "verification_status = 'PENDING'::public.kyc_status, " +
+                        "rejection_reason = NULL, reviewed_by = NULL, reviewed_at = NULL",
                 driverId,
                 holderName,
                 bankName,
                 maskedAccount,
                 ifscCode,
                 upiId
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "bank:updated:" + driverId + ":" + System.currentTimeMillis(),
+                        "BANK_ACCOUNT_SUBMITTED",
+                        com.logistics.platform.events.AdminEventCategory.PAYOUTS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "BANK_ACCOUNT",
+                        driverId,
+                        "Bank Account Resubmitted for Review",
+                        "Driver " + driverId + " updated bank details (" + maskedAccount + ", " + ifscCode + ") — pending verification.",
+                        "/super-admin/payouts",
+                        java.util.Map.of("driverId", driverId.toString(), "bankName", bankName)
+                )
         );
 
         return loadProfileByUserId(authenticatedUserId);
@@ -349,7 +541,8 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         "dba.account_number_masked AS bank_account_number_masked, " +
                         "dba.ifsc_code AS bank_ifsc_code, " +
                         "dba.upi_id AS bank_upi_id, " +
-                        "dba.verification_status::TEXT AS bank_verification_status " +
+                        "dba.verification_status::TEXT AS bank_verification_status, " +
+                        "dba.rejection_reason AS bank_rejection_reason, dba.reviewed_at AS bank_reviewed_at " +
                         "FROM public.driver_profiles dp " +
                         "JOIN public.profiles p ON p.id = dp.user_id " +
                         "LEFT JOIN public.driver_bank_accounts dba ON dba.driver_id = dp.id " +
@@ -372,7 +565,9 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         rs.getString("bank_account_number_masked"),
                         rs.getString("bank_ifsc_code"),
                         rs.getString("bank_upi_id"),
-                        rs.getString("bank_verification_status")
+                        rs.getString("bank_verification_status"),
+                        rs.getString("bank_rejection_reason"),
+                        toInstant(rs.getTimestamp("bank_reviewed_at"))
                 )
                 : null;
 

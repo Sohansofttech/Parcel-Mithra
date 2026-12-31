@@ -55,17 +55,32 @@ function writePreviewPayments(next) {
   }
 }
 
+function normalizePaymentRecord(tx) {
+  if (!tx) return tx;
+  const resolvedId = tx.id || tx.paymentId;
+  const resolvedMethod =
+    tx.paymentMethod || tx.method || (tx.razorpayOrderId ? 'RAZORPAY' : 'CASH_ON_DELIVERY');
+  return {
+    ...tx,
+    id: resolvedId,
+    paymentId: resolvedId,
+    paymentMethod: resolvedMethod,
+    method: resolvedMethod,
+  };
+}
+
 export const customerPaymentService = {
   async listTransactions() {
     if (await isLocalCustomerPreviewSession()) {
       return {
-        data: readPreviewPayments(),
+        data: readPreviewPayments().map(normalizePaymentRecord),
         isDemo: true,
         isPreview: true,
       };
     }
     const { data } = await apiClient.get('/payments/my');
-    return { data: data?.data ?? data ?? [], isDemo: false };
+    const items = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+    return { data: items.map(normalizePaymentRecord), isDemo: false };
   },
 
   async recordDemoPreviewPayment({ bookingId, bookingNumber, amountInr }) {
@@ -104,20 +119,21 @@ export const customerPaymentService = {
       razorpaySignature,
       paymentMethod,
     });
-    return data?.data ?? data;
+    return normalizePaymentRecord(data?.data ?? data);
   },
 
   async recordCashOnDelivery({ bookingId }) {
     if (await isLocalCustomerPreviewSession()) {
-      return {
+      return normalizePaymentRecord({
         paymentId: `demo-cod-${Date.now()}`,
         bookingId,
         status: 'PENDING',
+        paymentMethod: 'CASH_ON_DELIVERY',
         method: 'CASH_ON_DELIVERY',
-      };
+      });
     }
     const { data } = await apiClient.post('/payments/cod', { bookingId });
-    return data?.data ?? data;
+    return normalizePaymentRecord(data?.data ?? data);
   },
 
   async openRazorpayCheckout({ order, customer, onSuccess, onFailure, onDismiss }) {

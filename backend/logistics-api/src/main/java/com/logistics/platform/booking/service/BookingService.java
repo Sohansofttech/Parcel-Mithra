@@ -5,6 +5,7 @@ import com.logistics.platform.booking.dto.CreateBookingRequest;
 import com.logistics.platform.booking.dto.CustomerBookingTrackingDto;
 import com.logistics.platform.common.response.PageResponse;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -22,6 +23,17 @@ public interface BookingService {
 
     BookingResponse cancelCustomerBooking(UUID bookingId, String reason, UUID authenticatedUserId);
 
+    PickupOtpIssuedResponse generatePickupOtp(UUID bookingId, UUID authenticatedUserId);
+
     record BookingCreationResult(int httpStatus, BookingResponse booking) {
+    }
+
+    record PickupOtpIssuedResponse(
+            UUID bookingId,
+            String bookingNumber,
+            String otpType,
+            String otp,
+            Instant expiresAt
+    ) {
     }
 }
