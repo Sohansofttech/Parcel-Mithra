@@ -56,22 +56,24 @@ export function CustomerSupportPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4 text-brand-600" />
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+              <HelpCircle className="h-4 w-4" />
+            </span>
             <h3 className="font-display text-base font-bold text-slate-900">Frequently Asked Questions</h3>
           </div>
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 space-y-3">
             {FAQS.map((item) => (
-              <div key={item.q} className="rounded-lg border border-slate-200 p-4">
+              <div key={item.q} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
                 <p className="text-sm font-semibold text-slate-900">{item.q}</p>
-                <p className="mt-1 text-xs text-slate-600">{item.a}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.a}</p>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="font-display text-base font-bold text-slate-900">Report an Issue</h3>
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>

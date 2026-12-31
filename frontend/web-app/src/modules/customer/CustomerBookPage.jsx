@@ -327,15 +327,20 @@ export function CustomerBookPage() {
       )}
 
       {/* 9-Step Progress Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              Book a Two-Wheeler Delivery
-            </h2>
-            <p className="text-xs text-slate-500">
-              Fast Bengaluru parcel delivery up to {MAX_TWO_WHEELER_PAYLOAD_KG} kg
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+              <Bike className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Book a Two-Wheeler Delivery
+              </h2>
+              <p className="text-xs text-slate-500">
+                Fast Bengaluru parcel delivery up to {MAX_TWO_WHEELER_PAYLOAD_KG} kg
+              </p>
+            </div>
           </div>
           <StatusBadge tone="info">Step {step} of 9</StatusBadge>
         </div>
@@ -347,9 +352,9 @@ export function CustomerBookPage() {
             return (
               <div
                 key={label}
-                className={`rounded-md px-2 py-1.5 text-center text-[10px] font-semibold ${
+                className={`rounded-lg px-2 py-2 text-center text-[10px] font-semibold transition ${
                   active
-                    ? 'bg-brand-600 text-white'
+                    ? 'bg-brand-600 text-white shadow-sm'
                     : done
                       ? 'bg-emerald-50 text-emerald-700'
                       : 'bg-slate-100 text-slate-500'
@@ -370,10 +375,15 @@ export function CustomerBookPage() {
 
       {/* Steps 1 & 2: Pickup & Drop with Google Maps */}
       {(step === 1 || step === 2) && (
-        <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
-          <h3 className="font-display text-base font-bold text-slate-900">
-            {step === 1 ? 'Step 1: Select Pickup Location' : 'Step 2: Select Drop Location'}
-          </h3>
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-rose-600 text-xs font-bold text-white">
+              {step === 1 ? 'P' : 'D'}
+            </span>
+            <h3 className="font-display text-base font-bold text-slate-900">
+              {step === 1 ? 'Step 1: Select Pickup Location' : 'Step 2: Select Drop Location'}
+            </h3>
+          </div>
 
           <GoogleMapRoutePicker
             pickup={pickup}
@@ -462,29 +472,39 @@ export function CustomerBookPage() {
 
       {/* Step 3: Route & Distance */}
       {step === 3 && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
             <RouteIcon className="h-5 w-5 text-brand-600" />
             Step 3: Route &amp; Distance Summary
           </h3>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 p-4">
-              <p className="text-xs font-semibold uppercase text-emerald-700">Pickup</p>
-              <p className="mt-1 text-sm text-slate-900">{pickup.addressLine}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
+                  P
+                </span>
+                <p className="text-xs font-semibold uppercase text-slate-700">Pickup</p>
+              </div>
+              <p className="mt-2 text-sm font-medium text-slate-900">{pickup.addressLine}</p>
             </div>
-            <div className="rounded-lg border border-slate-200 p-4">
-              <p className="text-xs font-semibold uppercase text-rose-700">Drop</p>
-              <p className="mt-1 text-sm text-slate-900">{drop.addressLine}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
+                  D
+                </span>
+                <p className="text-xs font-semibold uppercase text-slate-700">Drop</p>
+              </div>
+              <p className="mt-2 text-sm font-medium text-slate-900">{drop.addressLine}</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-6 rounded-xl bg-slate-50 p-4 text-sm">
+          <div className="flex flex-wrap gap-8 rounded-xl border border-brand-100 bg-brand-50/40 p-4 text-sm">
             <div>
-              <span className="text-xs text-slate-500">Estimated Distance</span>
-              <p className="font-display text-lg font-bold text-slate-900">{computedDistanceKm} km</p>
+              <span className="text-xs font-medium text-slate-500">Estimated Distance</span>
+              <p className="font-display text-lg font-bold text-slate-900 tabular-nums">{computedDistanceKm} km</p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Estimated Duration</span>
-              <p className="font-display text-lg font-bold text-slate-900">{computedDurationMin} min</p>
+              <span className="text-xs font-medium text-slate-500">Estimated Duration</span>
+              <p className="font-display text-lg font-bold text-slate-900 tabular-nums">{computedDurationMin} min</p>
             </div>
           </div>
           <div className="flex justify-between">
@@ -500,7 +520,7 @@ export function CustomerBookPage() {
 
       {/* Step 4: Two-Wheeler Option */}
       {step === 4 && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
             <Bike className="h-5 w-5 text-brand-600" />
             Step 4: Select Two-Wheeler Option
@@ -513,15 +533,26 @@ export function CustomerBookPage() {
                   key={cat.code}
                   type="button"
                   onClick={() => setVehicleCategory(cat.code)}
-                  className={`rounded-xl border p-4 text-left transition ${
+                  className={`rounded-2xl border p-4 text-left transition ${
                     selected
-                      ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-500/20'
-                      : 'border-slate-200 bg-white hover:border-brand-300'
+                      ? 'border-brand-600 bg-brand-50/70 shadow-sm ring-2 ring-brand-500/20'
+                      : 'border-slate-200 bg-white hover:border-brand-300 hover:shadow-sm'
                   }`}
                 >
+                  <div className="mb-2 flex items-center justify-between">
+                    <span
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                        selected ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      <Bike className="h-4 w-4" />
+                    </span>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-brand-700">
+                      Max {cat.maxPayloadKg} kg
+                    </span>
+                  </div>
                   <p className="font-display text-sm font-bold text-slate-900">{cat.label}</p>
-                  <p className="mt-1 text-xs text-slate-600">{cat.description}</p>
-                  <p className="mt-2 text-xs font-semibold text-brand-700">Max {cat.maxPayloadKg} kg</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{cat.description}</p>
                 </button>
               );
             })}
@@ -539,26 +570,26 @@ export function CustomerBookPage() {
 
       {/* Step 5: Estimated Fare Breakdown */}
       {step === 5 && quote && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="font-display text-base font-bold text-slate-900">
             Step 5: Estimated Fare Breakdown
           </h3>
-          <dl className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
+          <dl className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/40 p-4 text-sm">
             <div className="flex justify-between">
               <dt className="text-slate-600">Base Fare</dt>
-              <dd className="font-medium">INR {Number(quote.baseFareInr).toFixed(2)}</dd>
+              <dd className="font-medium tabular-nums">INR {Number(quote.baseFareInr).toFixed(2)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-600">Distance Fare ({quote.distanceKm} km)</dt>
-              <dd className="font-medium">INR {Number(quote.distanceFareInr).toFixed(2)}</dd>
+              <dd className="font-medium tabular-nums">INR {Number(quote.distanceFareInr).toFixed(2)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-600">Taxes &amp; GST</dt>
-              <dd className="font-medium">INR {Number(quote.taxInr).toFixed(2)}</dd>
+              <dd className="font-medium tabular-nums">INR {Number(quote.taxInr).toFixed(2)}</dd>
             </div>
-            <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
+            <div className="flex justify-between rounded-lg bg-white px-3 py-2.5 text-base font-bold text-slate-900 shadow-sm">
               <dt>Total Estimated Fare</dt>
-              <dd>INR {Number(quote.estimatedTotalInr).toFixed(2)}</dd>
+              <dd className="text-brand-700 tabular-nums">INR {Number(quote.estimatedTotalInr).toFixed(2)}</dd>
             </div>
           </dl>
           <div className="flex justify-between">
@@ -574,7 +605,7 @@ export function CustomerBookPage() {
 
       {/* Step 6: Sender & Receiver Details */}
       {step === 6 && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="font-display text-base font-bold text-slate-900">
             Step 6: Sender, Receiver &amp; Parcel Details
           </h3>
@@ -641,21 +672,31 @@ export function CustomerBookPage() {
 
       {/* Step 7: Review */}
       {step === 7 && quote && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="font-display text-base font-bold text-slate-900">
             Step 7: Review Booking Information
           </h3>
-          <div className="grid gap-4 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-2">
+          <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs sm:grid-cols-2">
             <div>
-              <p className="font-semibold text-slate-700">Pickup</p>
-              <p className="mt-1 text-slate-600">{pickup.addressLine}</p>
+              <p className="flex items-center gap-1.5 font-semibold text-slate-700">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                  P
+                </span>
+                Pickup
+              </p>
+              <p className="mt-1.5 text-slate-700">{pickup.addressLine}</p>
               <p className="mt-1 text-slate-500">
                 {pickup.contactName} ({pickup.contactPhone})
               </p>
             </div>
             <div>
-              <p className="font-semibold text-slate-700">Drop</p>
-              <p className="mt-1 text-slate-600">{drop.addressLine}</p>
+              <p className="flex items-center gap-1.5 font-semibold text-slate-700">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                  D
+                </span>
+                Drop
+              </p>
+              <p className="mt-1.5 text-slate-700">{drop.addressLine}</p>
               <p className="mt-1 text-slate-500">
                 {drop.contactName} ({drop.contactPhone})
               </p>
@@ -668,7 +709,7 @@ export function CustomerBookPage() {
             </div>
             <div>
               <p className="font-semibold text-slate-700">Total Quote</p>
-              <p className="mt-1 text-base font-bold text-slate-900">
+              <p className="mt-1 font-display text-base font-bold text-brand-700 tabular-nums">
                 INR {Number(quote.estimatedTotalInr).toFixed(2)}
               </p>
             </div>
@@ -686,14 +727,14 @@ export function CustomerBookPage() {
 
       {/* Step 8: Payment */}
       {step === 8 && quote && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
             <CreditCard className="h-5 w-5 text-brand-600" />
             Step 8: Payment
           </h3>
-          <p className="text-sm text-slate-600">
-            Total payable: <strong>INR {Number(quote.estimatedTotalInr).toFixed(2)}</strong>
-          </p>
+          <div className="rounded-xl border border-brand-100 bg-brand-50/40 px-4 py-3 text-sm text-slate-700">
+            Total payable: <strong className="font-display text-base text-slate-900">INR {Number(quote.estimatedTotalInr).toFixed(2)}</strong>
+          </div>
 
           {!integrationsConfig.isRazorpayConfigured && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
@@ -728,8 +769,10 @@ export function CustomerBookPage() {
 
       {/* Step 9: Confirmation */}
       {step === 9 && confirmedBooking && (
-        <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-6 text-center">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+        <div className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50">
+            <CheckCircle2 className="h-10 w-10 text-emerald-600" />
+          </div>
           <h3 className="font-display text-xl font-bold text-slate-900">
             Booking Confirmed!
           </h3>
