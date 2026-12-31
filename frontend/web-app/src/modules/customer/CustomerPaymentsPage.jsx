@@ -5,6 +5,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { RazorpayCheckoutButton } from '@/components/payments/RazorpayCheckoutButton';
+import { PaymentReceiptModal } from '@/modules/customer/components/PaymentReceiptModal';
 import { useOptionalCustomerPortal } from '@/modules/customer/context/CustomerPortalContext';
 import { customerPaymentService } from '@/services/customer/customerPaymentService';
 import { NOTIFICATION_EVENTS } from '@/services/customer/customerNotificationService';
@@ -23,6 +24,7 @@ function PortalCustomerPayments({ portal }) {
   const { profile, bookings, transactions, isLocalPreview, loading, paymentsError, refreshAll, addNotification } =
     portal;
   const [payingId, setPayingId] = useState(null);
+  const [selectedReceiptTx, setSelectedReceiptTx] = useState(null);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -205,7 +207,7 @@ function PortalCustomerPayments({ portal }) {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => customerPaymentService.downloadReceipt(tx)}
+                    onClick={() => setSelectedReceiptTx(tx)}
                   >
                     <Download className="h-3.5 w-3.5" />
                     Receipt
@@ -216,13 +218,24 @@ function PortalCustomerPayments({ portal }) {
           </div>
         )}
       </section>
+
+      {selectedReceiptTx && (
+        <PaymentReceiptModal
+          transaction={selectedReceiptTx}
+          booking={bookings.find((b) => b.bookingId === selectedReceiptTx.bookingId) || null}
+          customer={profile}
+          onClose={() => setSelectedReceiptTx(null)}
+        />
+      )}
     </div>
   );
 }
 
 function StandaloneCustomerPayments() {
   const [payments, setPayments] = useState([]);
+  const [allBookings, setAllBookings] = useState([]);
   const [pendingBookings, setPendingBookings] = useState([]);
+  const [selectedReceiptTx, setSelectedReceiptTx] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -242,6 +255,7 @@ function StandaloneCustomerPayments() {
         : Array.isArray(bookingRes?.items)
           ? bookingRes.items
           : [];
+      setAllBookings(bookingItems);
       const capturedBookingIds = new Set(
         safePayments.filter((p) => p.status === 'CAPTURED').map((p) => p.bookingId)
       );
@@ -351,6 +365,7 @@ function StandaloneCustomerPayments() {
                   <th className="px-4 py-3">Razorpay Order</th>
                   <th className="px-4 py-3">Verification</th>
                   <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Receipt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -370,12 +385,26 @@ function StandaloneCustomerPayments() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">{formatDateTime(p.paidAt || p.createdAt)}</td>
+                    <td className="px-4 py-3">
+                      <Button size="sm" variant="outline" onClick={() => setSelectedReceiptTx(p)}>
+                        <Download className="h-3.5 w-3.5" />
+                        Receipt
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
+      )}
+
+      {selectedReceiptTx && (
+        <PaymentReceiptModal
+          transaction={selectedReceiptTx}
+          booking={allBookings.find((b) => (b.bookingId || b.id) === selectedReceiptTx.bookingId) || null}
+          onClose={() => setSelectedReceiptTx(null)}
+        />
       )}
     </div>
   );
