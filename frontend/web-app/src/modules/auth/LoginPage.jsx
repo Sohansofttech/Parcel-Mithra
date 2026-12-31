@@ -87,6 +87,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
   const [authConfigFailed, setAuthConfigFailed] = useState(false);
+  const [needsDriverApplyLink, setNeedsDriverApplyLink] = useState(false);
   const [config, setConfig] = useState({
     otpProviderConfigured: true,
     recaptchaEnabled: false,
@@ -94,14 +95,22 @@ export function LoginPage() {
     otpResendCooldownSeconds: 60,
   });
 
+  const redirectFrom = location.state?.from?.pathname;
+  const isDriverApplyFlow =
+    redirectFrom === ROUTES.DRIVER_APPLY || location.state?.intent === 'driver';
+
   const otpRefs = useRef([]);
   const recaptcha = useRecaptcha(config.recaptchaSiteKey || import.meta.env.VITE_GOOGLE_RECAPTCHA_SITE_KEY || '');
 
   useEffect(() => {
     if (isAuthenticated && role) {
+      if (redirectFrom === ROUTES.DRIVER_APPLY) {
+        navigate(ROUTES.DRIVER_APPLY, { replace: true });
+        return;
+      }
       navigate(getPortalRouteForRole(role), { replace: true });
     }
-  }, [isAuthenticated, role, navigate]);
+  }, [isAuthenticated, role, navigate, redirectFrom]);
 
   useEffect(() => {
     fetchPublicAuthConfig()
@@ -238,6 +247,7 @@ export function LoginPage() {
   async function handleVerifyOtp(event) {
     event.preventDefault();
     setError('');
+    setNeedsDriverApplyLink(false);
     const otp = otpDigits.join('');
     if (!/^[0-9]{6}$/.test(otp)) {
       setError('Enter the complete 6-digit OTP.');
@@ -246,17 +256,41 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      const signedInUser = await verifyOtpAndSignIn({
-        phone: cleanPhone,
-        otp,
-        challengeId,
-        requestedPortal: portalHint,
-        fullName: fullName.trim() || undefined,
-      });
+      const requestedPortal = isDriverApplyFlow && portalHint !== 'SUPER_ADMIN'
+        ? 'CUSTOMER'
+        : portalHint;
+
+      let signedInUser;
+      try {
+        signedInUser = await verifyOtpAndSignIn({
+          phone: cleanPhone,
+          otp,
+          challengeId,
+          requestedPortal,
+          fullName: fullName.trim() || undefined,
+        });
+      } catch (firstErr) {
+        const firstCode = firstErr?.response?.data?.errors?.[0]?.code;
+        if (isDriverApplyFlow && requestedPortal === 'CUSTOMER' && firstCode === 'PORTAL_ACCESS_DENIED') {
+          signedInUser = await verifyOtpAndSignIn({
+            phone: cleanPhone,
+            otp,
+            challengeId,
+            requestedPortal: 'DRIVER',
+            fullName: fullName.trim() || undefined,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
+
       clearRequestedPortal();
       toast.push(`Signed in as ${signedInUser?.role?.replace('_', ' ')}.`, 'success');
+      if (redirectFrom === ROUTES.DRIVER_APPLY) {
+        navigate(ROUTES.DRIVER_APPLY, { replace: true });
+        return;
+      }
       // Always redirect using the server-verified authoritative role — never the portalHint tab!
-      const redirectFrom = location.state?.from?.pathname;
       const target = getPortalRouteForRole(signedInUser?.role);
       if (redirectFrom && target === ROUTES.SUPER_ADMIN_DASHBOARD && redirectFrom.startsWith('/super-admin')) {
         navigate(redirectFrom, { replace: true });
@@ -264,6 +298,10 @@ export function LoginPage() {
         navigate(target, { replace: true });
       }
     } catch (err) {
+      const errCode = err?.response?.data?.errors?.[0]?.code;
+      if (portalHint === 'DRIVER' && errCode === 'PORTAL_ACCESS_DENIED') {
+        setNeedsDriverApplyLink(true);
+      }
       setError(extractApiError(err, 'OTP verification failed. Please check and try again.'));
     } finally {
       setSubmitting(false);
@@ -322,6 +360,12 @@ export function LoginPage() {
           </p>
         )}
 
+        {isDriverApplyFlow && (
+          <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-[#0B1F4B]">
+            <strong>Driver Application Sign-In:</strong> Verify your mobile number to continue directly to your Two-Wheeler Driver Application.
+          </div>
+        )}
+
         {!config.otpProviderConfigured && (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
             <strong>SMS Provider Pending:</strong> Fast2SMS Smart OTP credentials (
@@ -375,9 +419,17 @@ export function LoginPage() {
             )}
 
             {error && (
-              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                {error}
-              </p>
+              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <p>{error}</p>
+                {needsDriverApplyLink && (
+                  <Link
+                    to={`${ROUTES.REGISTER}?intent=driver`}
+                    className="mt-1.5 inline-block font-semibold text-blue-700 hover:underline"
+                  >
+                    New delivery partner? Apply as a Two-Wheeler Driver →
+                  </Link>
+                )}
+              </div>
             )}
 
             <Button type="submit" className="w-full" disabled={submitting || !isValidPhone || !authConfigLoaded}>
@@ -412,9 +464,17 @@ export function LoginPage() {
             </div>
 
             {error && (
-              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                {error}
-              </p>
+              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <p>{error}</p>
+                {needsDriverApplyLink && (
+                  <Link
+                    to={`${ROUTES.REGISTER}?intent=driver`}
+                    className="mt-1.5 inline-block font-semibold text-blue-700 hover:underline"
+                  >
+                    New delivery partner? Apply as a Two-Wheeler Driver →
+                  </Link>
+                )}
+              </div>
             )}
 
             <Button type="submit" className="w-full" disabled={submitting}>

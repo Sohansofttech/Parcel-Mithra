@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { CheckCircle2, HelpCircle, LifeBuoy, Send } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, HelpCircle, LifeBuoy, Send } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { TextInput } from '@/components/forms/TextInput';
+import { customerService } from '@/services/api/customerService';
 
 const FAQS = [
   {
@@ -21,26 +23,66 @@ const FAQS = [
 export function CustomerSupportPage() {
   const [category, setCategory] = useState('BOOKING');
   const [bookingRef, setBookingRef] = useState('');
+  const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [tickets, setTickets] = useState([]);
+  const [loadingTickets, setLoadingTickets] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    let active = true;
+    setLoadingTickets(true);
+    customerService
+      .listSupportTickets()
+      .then((res) => {
+        if (active) {
+          setTickets(Array.isArray(res?.data) ? res.data : []);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err?.response?.data?.message || err?.message || 'Unable to load support tickets.');
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoadingTickets(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!description.trim()) return;
-    setTickets((prev) => [
-      {
-        id: `SUP-${Date.now().toString().slice(-5)}`,
+    setSubmitting(true);
+    setSubmitted(false);
+    setError('');
+    try {
+      const res = await customerService.createSupportTicket({
         category,
-        bookingRef: bookingRef.trim(),
+        bookingNumber: bookingRef.trim() || null,
+        subject: subject.trim() || null,
         description: description.trim(),
-        createdAt: new Date().toLocaleString(),
-      },
-      ...prev,
-    ]);
-    setDescription('');
-    setBookingRef('');
-    setSubmitted(true);
+      });
+      if (res?.data) {
+        setTickets((prev) => [res.data, ...prev]);
+      }
+      setSubject('');
+      setDescription('');
+      setBookingRef('');
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err?.response?.data?.message || err?.message || 'Unable to submit support request.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -98,6 +140,13 @@ export function CustomerSupportPage() {
               value={bookingRef}
               onChange={(e) => setBookingRef(e.target.value)}
             />
+            <TextInput
+              id="support-subject"
+              label="Subject (Optional)"
+              placeholder="Short summary of your issue"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+            />
             <div>
               <label htmlFor="support-desc" className="mb-1.5 block text-sm font-medium text-slate-700">
                 Issue Details
@@ -113,29 +162,71 @@ export function CustomerSupportPage() {
               />
             </div>
 
-            {submitted && (
-              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                Issue logged locally for review.
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                <AlertCircle className="h-4 w-4 text-rose-600" />
+                {error}
               </div>
             )}
 
-            <Button type="submit" size="sm">
+            {submitted && (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                Support ticket created and saved for our support team.
+              </div>
+            )}
+
+            <Button type="submit" size="sm" disabled={submitting}>
               <Send className="h-4 w-4" />
-              Submit Support Request
+              {submitting ? 'Submitting…' : 'Submit Support Request'}
             </Button>
           </form>
 
-          {tickets.length > 0 && (
-            <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
-              <p className="text-xs font-semibold text-slate-700">Submitted Requests</p>
-              {tickets.map((t) => (
-                <div key={t.id} className="rounded-lg border border-slate-200 p-3 text-xs">
-                  <span className="font-mono font-bold text-slate-900">{t.id}</span> · {t.category}
-                  <p className="mt-1 text-slate-600">{t.description}</p>
-                </div>
-              ))}
-            </div>
+          {loadingTickets ? (
+            <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500">
+              Loading your support tickets…
+            </p>
+          ) : (
+            tickets.length > 0 && (
+              <div className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+                <p className="text-xs font-semibold text-slate-700">Submitted Support Tickets</p>
+                {tickets.map((t) => (
+                  <div key={t.id} className="rounded-lg border border-slate-200 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-slate-900">
+                          {t.ticketNumber || t.id}
+                        </span>{' '}
+                        · {t.category}
+                        {t.bookingNumber && (
+                          <span className="ml-1 text-slate-500">· {t.bookingNumber}</span>
+                        )}
+                      </div>
+                      {t.status && (
+                        <StatusBadge
+                          tone={
+                            t.status === 'RESOLVED' || t.status === 'CLOSED'
+                              ? 'success'
+                              : t.status === 'IN_PROGRESS'
+                                ? 'warning'
+                                : 'info'
+                          }
+                        >
+                          {t.status}
+                        </StatusBadge>
+                      )}
+                    </div>
+                    {t.subject && <p className="mt-1 font-semibold text-slate-800">{t.subject}</p>}
+                    <p className="mt-1 text-slate-600">{t.description}</p>
+                    {t.resolutionNotes && (
+                      <p className="mt-1 rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">
+                        Resolution: {t.resolutionNotes}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )
           )}
         </section>
       </div>

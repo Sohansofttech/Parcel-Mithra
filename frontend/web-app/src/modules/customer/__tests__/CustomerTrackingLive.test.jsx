@@ -155,6 +155,56 @@ describe('Stage D4 — Customer Live Tracking Integration', () => {
     expect(result.data).toEqual({ bookingId: 'bk-live-1', otp: '123456', channel: 'IN_APP' });
   });
 
+  it('requests a 4-digit pickup OTP from /customers/bookings/{id}/pickup-otp and renders POD + review when completed', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { success: true, data: { bookingId: 'bk-live-1', otpType: 'PICKUP', otp: '4829' } },
+    });
+    const pickupRes = await customerService.generatePickupOtp('bk-live-1');
+    expect(postSpy).toHaveBeenCalledWith('/customers/bookings/bk-live-1/pickup-otp');
+    expect(pickupRes.data.otp).toBe('4829');
+
+    vi.spyOn(customerService, 'getBookings').mockResolvedValue({
+      data: {
+        items: [{ ...baseBookingListItem, status: BOOKING_STATUS.COMPLETED }],
+        totalElements: 1,
+        totalPages: 1,
+      },
+    });
+    vi.spyOn(customerService, 'getBookingTracking').mockResolvedValue({
+      data: {
+        ...fullTrackingPayload,
+        status: BOOKING_STATUS.COMPLETED,
+        driver: { ...fullTrackingPayload.driver, phone: '******3210' },
+        proofOfDelivery: {
+          recipientName: 'Suresh',
+          handoverReference: 'POD-REF-01',
+          hasPhoto: true,
+          hasSignature: true,
+          deliveredAt: '2026-12-29T10:15:00Z',
+        },
+        review: {
+          id: 'rev-1',
+          rating: 5,
+          comment: 'Fast delivery',
+        },
+      },
+      isDemo: false,
+    });
+
+    render(
+      <AuthContext.Provider value={authContextValue()}>
+        <MemoryRouter initialEntries={['/customer/tracking?bookingId=bk-live-1']}>
+          <CustomerTrackingPage />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+
+    expect(await screen.findByText('Suresh')).toBeInTheDocument();
+    expect(screen.getByText(/Delivery photo · Recipient signature/i)).toBeInTheDocument();
+    expect(screen.getByText('******3210')).toBeInTheDocument();
+    expect(screen.getByText(/Fast delivery/i)).toBeInTheDocument();
+  });
+
   it('renders driver/vehicle summary, PICKUP/WAYPOINT/DROP stops, tracking timeline, and GPS coordinates', async () => {
     vi.spyOn(customerService, 'getBookings').mockResolvedValue({
       data: { items: [baseBookingListItem], totalElements: 1, totalPages: 1 },

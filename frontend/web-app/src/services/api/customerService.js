@@ -245,7 +245,32 @@ export const customerService = {
         isPreview: true,
       };
     }
-    const { data } = await apiClient.post(`/tracking/bookings/${bookingId}/pickup-otp/generate`);
+    const { data } = await apiClient.post(`/customers/bookings/${bookingId}/pickup-otp`);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async listSupportTickets(signal) {
+    if (shouldUseLocalCustomerDemo()) {
+      return { data: [], isDemo: true };
+    }
+    const { data } = await apiClient.get('/customers/support/tickets', { signal });
+    const list = data?.data ?? data;
+    return { data: Array.isArray(list) ? list : [], isDemo: false };
+  },
+
+  async createSupportTicket({ category, bookingNumber, subject, description }) {
+    assertWritableInPreview();
+    if (shouldUseLocalCustomerDemo()) {
+      const err = new Error('Support tickets require live backend');
+      err.code = 'DEMO_UNSUPPORTED';
+      throw err;
+    }
+    const { data } = await apiClient.post('/customers/support/tickets', {
+      category: category || 'BOOKING',
+      bookingNumber: bookingNumber?.trim() || null,
+      subject: subject?.trim() || null,
+      description: description?.trim(),
+    });
     return { data: data?.data ?? data, isDemo: false };
   },
 

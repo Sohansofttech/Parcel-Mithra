@@ -138,7 +138,7 @@ export function CustomerHomePage() {
   const completedBookings = bookings.filter((b) => b.status === BOOKING_STATUS.COMPLETED);
   const cancelledBookings = bookings.filter((b) => CANCELLED_STATUSES.has(b.status));
   const totalPaid = transactions
-    .filter((t) => t.status === 'VERIFIED' || t.status === 'PAID')
+    .filter((t) => ['CAPTURED', 'VERIFIED', 'PAID'].includes(String(t.status || '').toUpperCase()))
     .reduce((sum, t) => sum + Number(t.amountInr || 0), 0);
 
   return (
@@ -412,6 +412,12 @@ export function CustomerHomePage() {
               Notifications
               {unreadCount > 0 && <StatusBadge tone="info">{unreadCount} new</StatusBadge>}
             </h3>
+            <Link
+              to={ROUTES.CUSTOMER_NOTIFICATIONS}
+              className="text-xs font-semibold text-brand-600 hover:underline"
+            >
+              View all →
+            </Link>
           </div>
           {notifications.length === 0 ? (
             <p className="mt-4 text-xs text-slate-500">No notifications yet.</p>
@@ -425,7 +431,7 @@ export function CustomerHomePage() {
                   }`}
                 >
                   <p className="text-xs font-semibold text-slate-900">{n.title}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-600">{n.description}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">{n.body || n.description}</p>
                 </li>
               ))}
             </ul>

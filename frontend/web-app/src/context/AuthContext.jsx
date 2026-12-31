@@ -13,12 +13,14 @@ import {
   signOutSession,
 } from '@/services/auth/authService';
 import {
+  fetchPublicAuthConfig,
   logoutMobileOtpSession,
   readStoredOtpSession,
   refreshMobileOtpSession,
   verifyMobileOtp,
   writeStoredOtpSession,
 } from '@/services/auth/otpAuthService';
+import { hydrateIntegrationsConfig } from '@/services/integrations/integrationsConfig';
 import {
   DEMO_CUSTOMER_USER,
   isCustomerPreviewDismissed,
@@ -68,7 +70,19 @@ export function AuthProvider({ children }) {
     return () => registerAccessTokenGetter(() => null);
   }, []);
 
-  const applySession = useCallback(async (nextSession) => {
+  useEffect(() => {
+    fetchPublicAuthConfig()
+      .then((cfg) => {
+        if (cfg) {
+          hydrateIntegrationsConfig(cfg);
+        }
+      })
+      .catch(() => {
+        // Non-blocking startup hydration
+      });
+  }, []);
+
+  const applySession = useCallback(async (nextSession, { syncFromServer = true, preferPrimaryRole = false } = {}) => {
     accessTokenRef.current = nextSession?.access_token || null;
     setSession(nextSession);
     if (!nextSession) {
@@ -76,8 +90,47 @@ export function AuthProvider({ children }) {
       return null;
     }
     if (nextSession.provider === 'mobile_otp') {
-      setUser(nextSession.user);
-      return nextSession.user;
+      const baseUser = nextSession.user || {};
+      const baseRoles =
+        Array.isArray(baseUser.roles) && baseUser.roles.length > 0
+          ? baseUser.roles
+          : baseUser.role
+            ? [baseUser.role]
+            : [];
+      let resolvedUser = { ...baseUser, roles: baseRoles };
+
+      if (syncFromServer && nextSession.access_token) {
+        try {
+          const { data } = await apiClient.get('/auth/me', {
+            headers: { Authorization: `Bearer ${nextSession.access_token}` },
+          });
+          const me = data?.data ?? data;
+          const serverRoles =
+            Array.isArray(me?.roles) && me.roles.length > 0 ? me.roles : baseRoles;
+          const nextRole = preferPrimaryRole
+            ? me?.primaryRole || baseUser.role || serverRoles[0] || null
+            : baseUser.role && serverRoles.includes(baseUser.role)
+              ? baseUser.role
+              : me?.primaryRole || serverRoles[0] || null;
+          resolvedUser = {
+            ...resolvedUser,
+            id: me?.id || resolvedUser.id,
+            fullName: me?.fullName || resolvedUser.fullName,
+            phone: me?.phone || resolvedUser.phone,
+            accountStatus: me?.accountStatus || resolvedUser.accountStatus,
+            role: nextRole,
+            roles: serverRoles,
+          };
+          const updatedSession = { ...nextSession, user: resolvedUser };
+          setSession(updatedSession);
+          writeStoredOtpSession(updatedSession);
+        } catch {
+          // Preserve existing OTP session user if /auth/me is temporarily unreachable
+        }
+      }
+
+      setUser(resolvedUser);
+      return resolvedUser;
     }
     const mapped = mapSessionUser(nextSession);
     if (!mapped || !nextSession?.access_token) {
@@ -113,7 +166,17 @@ export function AuthProvider({ children }) {
       try {
         const storedOtp = readStoredOtpSession();
         if (storedOtp?.access_token) {
-          if (active) await applySession(storedOtp);
+          if (storedOtp?.user?.role) {
+            if (active) {
+              await applySession(storedOtp, { syncFromServer: false });
+              setLoading(false);
+              applySession(storedOtp, { syncFromServer: true }).catch(() => {
+                // Keep hydrated local OTP session if background /auth/me sync fails
+              });
+            }
+          } else if (active) {
+            await applySession(storedOtp);
+          }
           return;
         }
         if (authConfig.isConfigured) {
@@ -149,7 +212,7 @@ export function AuthProvider({ children }) {
       const nextSession = await verifyMobileOtp({ phone, otp, challengeId, requestedPortal, fullName });
       setCustomerPreviewDismissed(true);
       setPreviewDismissed(true);
-      return applySession(nextSession);
+      return applySession(nextSession, { syncFromServer: false });
     },
     [applySession]
   );
@@ -169,11 +232,15 @@ export function AuthProvider({ children }) {
   }, [applySession]);
 
   const reloadUser = useCallback(async () => {
+    const storedOtp = readStoredOtpSession();
+    if (storedOtp?.access_token) {
+      return applySession(storedOtp, { syncFromServer: true, preferPrimaryRole: true });
+    }
     const current = await getActiveSession().catch(() => null);
     if (current?.access_token) {
-      return applySession(current);
+      return applySession(current, { syncFromServer: true, preferPrimaryRole: true });
     }
-    return applySession(session);
+    return applySession(session, { syncFromServer: true, preferPrimaryRole: true });
   }, [applySession, session]);
 
   useEffect(() => {

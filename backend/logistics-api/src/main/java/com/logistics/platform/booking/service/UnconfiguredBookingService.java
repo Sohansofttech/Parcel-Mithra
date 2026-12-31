@@ -46,4 +46,9 @@ public class UnconfiguredBookingService implements BookingService {
     public BookingResponse cancelCustomerBooking(UUID bookingId, String reason, UUID authenticatedUserId) {
         throw notConfigured();
     }
+
+    @Override
+    public PickupOtpIssuedResponse generatePickupOtp(UUID bookingId, UUID authenticatedUserId) {
+        throw notConfigured();
+    }
 }

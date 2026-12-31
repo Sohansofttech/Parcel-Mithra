@@ -107,6 +107,12 @@ export function CustomerBookPage() {
   const [quoteDemo, setQuoteDemo] = useState(false);
   const [goodsDescription, setGoodsDescription] = useState('Parcel delivery');
   const [estimatedWeightKg, setEstimatedWeightKg] = useState('2.5');
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `pm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
+  const [pendingCreatedBooking, setPendingCreatedBooking] = useState(null);
   const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [paymentStatus, setPaymentStatus] = useState('PENDING');
   const [busy, setBusy] = useState(false);
@@ -183,6 +189,12 @@ export function CustomerBookPage() {
       });
       setQuote(res.data);
       setQuoteDemo(res.isDemo);
+      setPendingCreatedBooking(null);
+      setIdempotencyKey(
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `pm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      );
       setStep(nextStep);
     } catch (err) {
       setError(err?.response?.data?.message || err.message || 'Could not calculate fare quote.');
@@ -213,37 +225,40 @@ export function CustomerBookPage() {
     setBusy(true);
     setError('');
     try {
-      const res = await customerBookingService.createBooking(
-        {
-          quoteId: quote.quoteId,
-          vehicleCategory,
-          pickup: {
-            addressLine: pickup.addressLine.trim(),
-            landmark: pickup.landmark?.trim() || null,
-            contactName: pickup.contactName.trim(),
-            contactPhone: pickup.contactPhone.trim(),
-            latitude: Number(pickup.latitude),
-            longitude: Number(pickup.longitude),
-            googlePlaceId: pickup.googlePlaceId || null,
+      let booking = pendingCreatedBooking;
+      if (!booking) {
+        const res = await customerBookingService.createBooking(
+          {
+            quoteId: quote.quoteId,
+            vehicleCategory,
+            pickup: {
+              addressLine: pickup.addressLine.trim(),
+              landmark: pickup.landmark?.trim() || null,
+              contactName: pickup.contactName.trim(),
+              contactPhone: pickup.contactPhone.trim(),
+              latitude: Number(pickup.latitude),
+              longitude: Number(pickup.longitude),
+              googlePlaceId: pickup.googlePlaceId || null,
+            },
+            drop: {
+              addressLine: drop.addressLine.trim(),
+              landmark: drop.landmark?.trim() || null,
+              contactName: drop.contactName.trim(),
+              contactPhone: drop.contactPhone.trim(),
+              latitude: Number(drop.latitude),
+              longitude: Number(drop.longitude),
+              googlePlaceId: drop.googlePlaceId || null,
+            },
+            goodsDescription: goodsDescription.trim(),
+            estimatedWeightKg: Number(estimatedWeightKg),
+            idempotencyKey,
+            paymentStatus: payMode === 'DEMO_PAY' ? 'PAID' : 'PENDING',
           },
-          drop: {
-            addressLine: drop.addressLine.trim(),
-            landmark: drop.landmark?.trim() || null,
-            contactName: drop.contactName.trim(),
-            contactPhone: drop.contactPhone.trim(),
-            latitude: Number(drop.latitude),
-            longitude: Number(drop.longitude),
-            googlePlaceId: drop.googlePlaceId || null,
-          },
-          goodsDescription: goodsDescription.trim(),
-          estimatedWeightKg: Number(estimatedWeightKg),
-          idempotencyKey: `pm-${Date.now()}`,
-          paymentStatus: payMode === 'DEMO_PAY' ? 'PAID' : 'PENDING',
-        },
-        quote
-      );
-
-      const booking = res.data;
+          quote
+        );
+        booking = res.data;
+        setPendingCreatedBooking(booking);
+      }
 
       if (payMode === 'RAZORPAY') {
         if (isLocalPreview || booking?.bookingId?.startsWith('demo-')) {
@@ -267,7 +282,7 @@ export function CustomerBookPage() {
           customer: profile,
           onSuccess: async () => {
             setPaymentStatus('PAID');
-            addNotification({
+            addNotification?.({
               eventType: NOTIFICATION_EVENTS.PAYMENT_SUCCESS,
               category: 'PAYMENT',
               bookingId: booking.bookingId,
@@ -276,12 +291,13 @@ export function CustomerBookPage() {
               description: `INR ${Number(quote.estimatedTotalInr).toFixed(2)} verified for ${booking.bookingNumber}.`,
             });
             setConfirmedBooking(booking);
+            setPendingCreatedBooking(null);
             setStep(9);
             await refreshAll();
           },
           onFailure: (payErr) => {
             setPaymentStatus('FAILED');
-            addNotification({
+            addNotification?.({
               eventType: NOTIFICATION_EVENTS.PAYMENT_FAILED,
               category: 'PAYMENT',
               bookingId: booking.bookingId,
@@ -289,7 +305,16 @@ export function CustomerBookPage() {
               title: 'Payment failed',
               description: payErr.message || 'Razorpay payment could not be completed.',
             });
-            setError(payErr.message || 'Payment failed.');
+            setError(
+              `${payErr.message || 'Payment failed.'} Booking ${booking.bookingNumber} is saved — retry Razorpay or select Cash on Delivery.`
+            );
+            setBusy(false);
+          },
+          onDismiss: () => {
+            setError(
+              `Checkout was closed before payment completed. Booking ${booking.bookingNumber} is saved — click Pay Online to retry or select Cash on Delivery.`
+            );
+            setBusy(false);
           },
         });
         return;
@@ -302,7 +327,7 @@ export function CustomerBookPage() {
         setPaymentStatus('PENDING');
       }
 
-      addNotification({
+      addNotification?.({
         eventType: NOTIFICATION_EVENTS.BOOKING_CREATED,
         category: 'BOOKING',
         bookingId: booking.bookingId,
@@ -311,6 +336,7 @@ export function CustomerBookPage() {
         description: `Booking ${booking.bookingNumber} created (${booking.estimatedDistanceKm} km).`,
       });
       setConfirmedBooking(booking);
+      setPendingCreatedBooking(null);
       setStep(9);
       await refreshAll();
     } catch (err) {
@@ -749,19 +775,27 @@ export function CustomerBookPage() {
             </div>
           )}
 
+          {pendingCreatedBooking && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-[#0B1F4B]">
+              Booking <strong className="font-mono">{pendingCreatedBooking.bookingNumber}</strong> is saved. Complete online Razorpay payment or choose Cash on Delivery to dispatch a partner.
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="outline" onClick={() => setStep(7)} disabled={busy}>
-              Back
-            </Button>
+            {!pendingCreatedBooking && (
+              <Button type="button" variant="outline" onClick={() => setStep(7)} disabled={busy}>
+                Back
+              </Button>
+            )}
             {integrationsConfig.isRazorpayConfigured && (
               <Button type="button" onClick={() => finalizeBooking('RAZORPAY')} disabled={busy}>
                 <ShieldCheck className="h-4 w-4" />
-                {busy ? 'Opening Razorpay…' : 'Pay Online (Razorpay)'}
+                {busy ? 'Opening Razorpay…' : pendingCreatedBooking ? 'Retry Pay Online (Razorpay)' : 'Pay Online (Razorpay)'}
               </Button>
             )}
             <Button type="button" variant="outline" onClick={() => finalizeBooking('COD')} disabled={busy}>
               <PackagePlus className="h-4 w-4" />
-              {busy ? 'Creating Booking…' : 'Cash on Delivery'}
+              {busy ? 'Confirming…' : 'Cash on Delivery'}
             </Button>
           </div>
         </div>
