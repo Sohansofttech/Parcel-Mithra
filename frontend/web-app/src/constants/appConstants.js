@@ -30,6 +30,17 @@ export const LOCAL_DEMO_MODE =
 export const IS_DEV_DIRECT_PORTAL_MODE = LOCAL_DEMO_MODE;
 
 /**
+ * Localhost-only Customer Demo Mode.
+ * Allows direct access to Customer portal pages (/customer, /customer/book, etc.)
+ * without email login or confirmation on localhost, even when VITE_AUTH_REQUIRED=true
+ * keeps Driver/Admin auth active. Always false in production builds.
+ */
+export const LOCAL_CUSTOMER_DEMO_MODE =
+  import.meta.env.DEV &&
+  isLocalhost &&
+  String(import.meta.env.VITE_LOCAL_CUSTOMER_DEMO_MODE || 'true').toLowerCase() !== 'false';
+
+/**
  * Read-only Super Admin dashboard and customer preview for local development.
  * Only these two UI routes bypass the frontend guard; backend preview APIs have
  * a separate dev-db + explicit flag + loopback gate, and production admin APIs remain protected.
@@ -92,8 +103,14 @@ export const ROUTES = Object.freeze({
   REGISTER: '/auth/register',
   AUTH_CALLBACK: '/auth/callback',
   CUSTOMER: '/customer',
+  CUSTOMER_BOOK: '/customer/book',
+  CUSTOMER_BOOKINGS: '/customer/bookings',
+  CUSTOMER_TRACKING: '/customer/tracking',
+  CUSTOMER_PAYMENTS: '/customer/payments',
+  CUSTOMER_NOTIFICATIONS: '/customer/notifications',
   CUSTOMER_PROFILE: '/customer/profile',
   CUSTOMER_ADDRESSES: '/customer/addresses',
+  CUSTOMER_SUPPORT: '/customer/support',
   CUSTOMER_SETTINGS: '/customer/settings',
   DRIVER: '/driver',
   DRIVER_PROFILE: '/driver/profile',

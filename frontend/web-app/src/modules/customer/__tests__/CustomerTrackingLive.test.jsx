@@ -6,6 +6,22 @@ import { BOOKING_STATUS, ROLES } from '@/constants/appConstants';
 import { AuthContext } from '@/context/AuthContext';
 import apiClient from '@/services/api/apiClient';
 import { customerService } from '@/services/api/customerService';
+
+let forceMapsUnconfigured = false;
+vi.mock('@/services/integrations/integrationsConfig', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    integrationsConfig: {
+      ...actual.integrationsConfig,
+      get googleMapsApiKey() {
+        return forceMapsUnconfigured ? '' : actual.integrationsConfig.googleMapsApiKey;
+      },
+      get isGoogleMapsConfigured() {
+        return forceMapsUnconfigured ? false : actual.integrationsConfig.isGoogleMapsConfigured;
+      },
+    },
+  };
+});
 import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
 import { LiveTrackingMap } from '@/modules/customer/components/LiveTrackingMap';
 
@@ -103,6 +119,7 @@ const fullTrackingPayload = {
 
 describe('Stage D4 — Customer Live Tracking Integration', () => {
   afterEach(() => {
+    forceMapsUnconfigured = false;
     vi.restoreAllMocks();
     vi.useRealTimers();
     delete window.google;

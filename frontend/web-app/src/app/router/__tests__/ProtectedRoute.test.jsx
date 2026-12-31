@@ -15,6 +15,7 @@ vi.mock('@/constants/appConstants', async (importOriginal) => {
     ...actual,
     IS_DEV_DIRECT_PORTAL_MODE: false,
     LOCAL_ADMIN_DASHBOARD_PREVIEW: false,
+    LOCAL_CUSTOMER_DEMO_MODE: false,
   };
 });
 

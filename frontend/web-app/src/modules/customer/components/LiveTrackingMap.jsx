@@ -93,15 +93,74 @@ function hasValidCoords(point) {
   return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 }
 
+const RAPIDO_MINIMAL_MAP_STYLES = [
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+];
+
+function createRedPinIcon(maps) {
+  if (maps?.SymbolPath?.CIRCLE) {
+    return {
+      path: maps.SymbolPath.CIRCLE,
+      scale: 14,
+      fillColor: '#DC2626',
+      fillOpacity: 1,
+      strokeColor: '#FFFFFF',
+      strokeWeight: 2.5,
+    };
+  }
+  return undefined;
+}
+
+function createBikeMarkerIcon(maps, isDemoMarker) {
+  const bg = isDemoMarker ? '#1E6BFF' : '#0B1F4B';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+    <circle cx="22" cy="22" r="19" fill="${bg}" stroke="#FFFFFF" stroke-width="3"/>
+    <text x="22" y="28" text-anchor="middle" font-size="20">🏍️</text>
+  </svg>`;
+  const icon = {
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+  };
+  if (typeof maps?.Size === 'function') {
+    icon.scaledSize = new maps.Size(44, 44);
+  }
+  if (typeof maps?.Point === 'function') {
+    icon.anchor = new maps.Point(22, 22);
+    icon.labelOrigin = new maps.Point(22, 50);
+  }
+  return icon;
+}
+
+function computeMidpoint(stops) {
+  if (!Array.isArray(stops) || stops.length < 2) return null;
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  return {
+    latitude: Number(((Number(first.latitude) + Number(last.latitude)) / 2).toFixed(6)),
+    longitude: Number(((Number(first.longitude) + Number(last.longitude)) / 2).toFixed(6)),
+  };
+}
+
 /**
- * Displays route stops (PICKUP, WAYPOINT, DROP) and the driver's latest GPS location
- * using Google Maps when `VITE_GOOGLE_MAPS_API_KEY` is configured, with a graceful
- * coordinate & external link fallback otherwise. Never invents fake GPS coordinates.
+ * Rapido-style live tracking map displaying red P (Pickup) and D (Drop) markers,
+ * a route polyline between stops, and smooth driver marker movement when real
+ * backend GPS coordinates are available. Never invents fake live GPS coordinates.
  */
-export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTrip = false }) {
+export function LiveTrackingMap({
+  stops = [],
+  latestLocation = null,
+  isActiveTrip = false,
+  isDemo = false,
+}) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersRef = useRef([]);
+  const driverMarkerRef = useRef(null);
+  const driverAnimFrameRef = useRef(null);
+  const routePolylineRef = useRef(null);
+  const directionsRendererRef = useRef(null);
+  const lastDriverPosRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapLoadError, setMapLoadError] = useState(false);
@@ -109,7 +168,12 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
   const isMapsConfigured = integrationsConfig.isGoogleMapsConfigured;
   const validStops = Array.isArray(stops) ? stops.filter(hasValidCoords) : [];
   const effectiveLocation = isActiveTrip ? latestLocation : null;
-  const hasDriverLocation = hasValidCoords(effectiveLocation);
+  const hasRealDriverLocation = hasValidCoords(effectiveLocation);
+  const demoBikeLocation =
+    !hasRealDriverLocation && isDemo && isActiveTrip ? computeMidpoint(validStops) : null;
+  const hasDriverLocation = hasRealDriverLocation;
+  const markerDriverLocation = hasRealDriverLocation ? effectiveLocation : demoBikeLocation;
+  const isSimulatedBike = Boolean(demoBikeLocation && !hasRealDriverLocation);
 
   useEffect(() => {
     if (!isMapsConfigured) {
@@ -143,15 +207,28 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
     const maps = window.google.maps;
     markersRef.current.forEach((marker) => marker.setMap(null));
     markersRef.current = [];
+    if (routePolylineRef.current) {
+      routePolylineRef.current.setMap(null);
+      routePolylineRef.current = null;
+    }
 
     const points = [
       ...validStops.map((s) => ({ lat: Number(s.latitude), lng: Number(s.longitude) })),
-      ...(hasDriverLocation
-        ? [{ lat: Number(effectiveLocation.latitude), lng: Number(effectiveLocation.longitude) }]
+      ...(markerDriverLocation
+        ? [{ lat: Number(markerDriverLocation.latitude), lng: Number(markerDriverLocation.longitude) }]
         : []),
     ];
 
     if (points.length === 0 || !mapContainerRef.current) {
+      if (driverMarkerRef.current) {
+        driverMarkerRef.current.setMap(null);
+        driverMarkerRef.current = null;
+      }
+      if (directionsRendererRef.current) {
+        directionsRendererRef.current.setMap(null);
+        directionsRendererRef.current = null;
+      }
+      lastDriverPosRef.current = null;
       mapInstanceRef.current = null;
       return;
     }
@@ -160,6 +237,7 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
       mapInstanceRef.current = new maps.Map(mapContainerRef.current, {
         center: points[0],
         zoom: 13,
+        styles: RAPIDO_MINIMAL_MAP_STYLES,
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: false,
@@ -167,11 +245,13 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
     }
 
     const bounds = new maps.LatLngBounds();
+    const redPinIcon = createRedPinIcon(maps);
 
     validStops.forEach((stop, index) => {
       const position = { lat: Number(stop.latitude), lng: Number(stop.longitude) };
       bounds.extend(position);
-      const label =
+      const isPickupOrDrop = stop.stopType === 'PICKUP' || stop.stopType === 'DROP';
+      const labelText =
         stop.stopType === 'PICKUP'
           ? 'P'
           : stop.stopType === 'DROP'
@@ -181,40 +261,149 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
         new maps.Marker({
           position,
           map: mapInstanceRef.current,
-          label,
+          icon: isPickupOrDrop ? redPinIcon : undefined,
+          label: isPickupOrDrop && redPinIcon
+            ? { text: labelText, color: '#FFFFFF', fontWeight: '700', fontSize: '12px' }
+            : labelText,
+          zIndex: isPickupOrDrop ? 100 : 50,
+          optimized: false,
           title: `${stop.stopType}: ${stop.addressLine || ''}`,
         })
       );
     });
 
-    if (hasDriverLocation) {
+    // Draw road route or fallback polyline between P and D
+    if (validStops.length >= 2) {
+      const stopCoords = validStops.map((s) => ({
+        lat: Number(s.latitude),
+        lng: Number(s.longitude),
+      }));
+      const drawFallbackPolyline = () => {
+        if (typeof maps.Polyline === 'function' && mapInstanceRef.current) {
+          routePolylineRef.current = new maps.Polyline({
+            path: stopCoords,
+            geodesic: true,
+            strokeColor: '#1E6BFF',
+            strokeOpacity: 0.9,
+            strokeWeight: 4,
+            map: mapInstanceRef.current,
+          });
+        }
+      };
+
+      if (
+        typeof maps.DirectionsService === 'function' &&
+        typeof maps.DirectionsRenderer === 'function'
+      ) {
+        if (!directionsRendererRef.current) {
+          directionsRendererRef.current = new maps.DirectionsRenderer({
+            map: mapInstanceRef.current,
+            suppressMarkers: true,
+            preserveViewport: true,
+            polylineOptions: { strokeColor: '#1E6BFF', strokeWeight: 5, strokeOpacity: 0.92 },
+          });
+        }
+        const directionsService = new maps.DirectionsService();
+        directionsService.route(
+          {
+            origin: stopCoords[0],
+            destination: stopCoords[stopCoords.length - 1],
+            travelMode: maps.TravelMode?.TWO_WHEELER || maps.TravelMode?.DRIVING || 'DRIVING',
+          },
+          (result, status) => {
+            if (status === 'OK' && result && directionsRendererRef.current) {
+              directionsRendererRef.current.setDirections(result);
+            } else {
+              drawFallbackPolyline();
+            }
+          }
+        );
+      } else {
+        drawFallbackPolyline();
+      }
+    }
+
+    if (markerDriverLocation) {
       const driverPos = {
-        lat: Number(effectiveLocation.latitude),
-        lng: Number(effectiveLocation.longitude),
+        lat: Number(markerDriverLocation.latitude),
+        lng: Number(markerDriverLocation.longitude),
       };
       bounds.extend(driverPos);
-      markersRef.current.push(
-        new maps.Marker({
+      const bikeIcon = createBikeMarkerIcon(maps, isSimulatedBike);
+
+      if (!driverMarkerRef.current) {
+        driverMarkerRef.current = new maps.Marker({
           position: driverPos,
           map: mapInstanceRef.current,
-          label: '🛵',
-          title: 'Driver Latest Location',
-        })
-      );
+          icon: bikeIcon,
+          label: isSimulatedBike
+            ? { text: 'DEMO', color: '#1E3A8A', fontWeight: '700', fontSize: '11px' }
+            : undefined,
+          zIndex: 200,
+          optimized: false,
+          title: isSimulatedBike
+            ? 'Demo Bike Marker (Simulated Preview — Not Live GPS)'
+            : 'Driver Live Location',
+        });
+        lastDriverPosRef.current = driverPos;
+      } else {
+        driverMarkerRef.current?.setIcon?.(bikeIcon);
+        const startPos = lastDriverPosRef.current || driverPos;
+        lastDriverPosRef.current = driverPos;
+        if (driverAnimFrameRef.current) {
+          cancelAnimationFrame(driverAnimFrameRef.current);
+        }
+        const durationMs = 600;
+        const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const animate = (now) => {
+          const elapsed = (now || Date.now()) - startTime;
+          const t = Math.min(1, elapsed / durationMs);
+          const lat = startPos.lat + (driverPos.lat - startPos.lat) * t;
+          const lng = startPos.lng + (driverPos.lng - startPos.lng) * t;
+          driverMarkerRef.current?.setPosition?.({ lat, lng });
+          if (t < 1) {
+            driverAnimFrameRef.current = requestAnimationFrame(animate);
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          driverAnimFrameRef.current = requestAnimationFrame(animate);
+        } else {
+          driverMarkerRef.current?.setPosition?.(driverPos);
+        }
+      }
+    } else if (driverMarkerRef.current) {
+      driverMarkerRef.current.setMap(null);
+      driverMarkerRef.current = null;
+      lastDriverPosRef.current = null;
     }
 
     if (points.length > 1) {
-      mapInstanceRef.current.fitBounds(bounds, 48);
+      mapInstanceRef.current.fitBounds(bounds, 56);
     } else {
       mapInstanceRef.current.setCenter(points[0]);
       mapInstanceRef.current.setZoom(14);
     }
-  }, [mapReady, validStops, hasDriverLocation, effectiveLocation]);
+  }, [mapReady, validStops, markerDriverLocation, isSimulatedBike]);
 
   useEffect(() => {
     return () => {
+      if (driverAnimFrameRef.current && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(driverAnimFrameRef.current);
+      }
       markersRef.current.forEach((marker) => marker.setMap(null));
       markersRef.current = [];
+      if (driverMarkerRef.current) {
+        driverMarkerRef.current.setMap(null);
+        driverMarkerRef.current = null;
+      }
+      if (routePolylineRef.current) {
+        routePolylineRef.current.setMap(null);
+        routePolylineRef.current = null;
+      }
+      if (directionsRendererRef.current) {
+        directionsRendererRef.current.setMap(null);
+        directionsRendererRef.current = null;
+      }
       mapInstanceRef.current = null;
     };
   }, []);
@@ -226,7 +415,7 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
           key="google-map"
           ref={mapContainerRef}
           data-testid="live-tracking-google-map"
-          className="h-64 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+          className="h-72 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-80 lg:h-96"
         />
       ) : (
         <div
@@ -280,6 +469,10 @@ export function LiveTrackingMap({ stops = [], latestLocation = null, isActiveTri
               Updated {formatDateTime(effectiveLocation.recordedAt)}
             </span>
           )}
+        </div>
+      ) : isSimulatedBike ? (
+        <div className="rounded-lg border border-brand-200 bg-brand-50/70 px-3.5 py-2.5 text-xs text-brand-900">
+          <strong>DEMO Bike Marker:</strong> Displayed at a sample midpoint between P and D for local preview (simulated — not live driver GPS).
         </div>
       ) : (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">

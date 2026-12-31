@@ -1,7 +1,4 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import {
-  Bell,
-} from 'lucide-react';
 import { ProtectedRoute } from '@/app/router/ProtectedRoute';
 import { CustomerLayout } from '@/layouts/CustomerLayout/CustomerLayout';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
@@ -14,11 +11,12 @@ import { RegisterPage } from '@/modules/auth/RegisterPage';
 import { AuthCallbackPage } from '@/modules/auth/AuthCallbackPage';
 import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
-import { CustomerBookingPage } from '@/modules/customer/CustomerBookingPage';
+import { CustomerBookPage } from '@/modules/customer/CustomerBookPage';
 import { CustomerBookingsPage } from '@/modules/customer/CustomerBookingsPage';
 import { CustomerNotificationsPage } from '@/modules/customer/CustomerNotificationsPage';
 import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
+import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
 import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
@@ -51,16 +49,57 @@ import { AdminAuditLogsPage } from '@/modules/admin/AdminAuditLogsPage';
 import { AdminSettingsPage } from '@/modules/admin/AdminSettingsPage';
 import { AdminProfilePage } from '@/modules/admin/AdminProfilePage';
 import { ModulePlaceholderPage } from '@/components/feedback/ModulePlaceholderPage';
-import { IS_DEV_DIRECT_PORTAL_MODE, ROLES, ROUTES } from '@/constants/appConstants';
+import {
+  IS_DEV_DIRECT_PORTAL_MODE,
+  LOCAL_CUSTOMER_DEMO_MODE,
+  ROLES,
+  ROUTES,
+} from '@/constants/appConstants';
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path={ROUTES.HOME} element={<LandingPage />} />
-        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
-        <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
+        <Route
+          path={ROUTES.HOME}
+          element={
+            LOCAL_CUSTOMER_DEMO_MODE ? (
+              <Navigate to={ROUTES.CUSTOMER} replace />
+            ) : (
+              <LandingPage />
+            )
+          }
+        />
+        <Route
+          path={ROUTES.LOGIN}
+          element={
+            LOCAL_CUSTOMER_DEMO_MODE ? (
+              <Navigate to={ROUTES.CUSTOMER} replace />
+            ) : (
+              <LoginPage />
+            )
+          }
+        />
+        <Route
+          path={ROUTES.REGISTER}
+          element={
+            LOCAL_CUSTOMER_DEMO_MODE ? (
+              <Navigate to={ROUTES.CUSTOMER} replace />
+            ) : (
+              <RegisterPage />
+            )
+          }
+        />
+        <Route
+          path={ROUTES.AUTH_CALLBACK}
+          element={
+            LOCAL_CUSTOMER_DEMO_MODE ? (
+              <Navigate to={ROUTES.CUSTOMER} replace />
+            ) : (
+              <AuthCallbackPage />
+            )
+          }
+        />
         {IS_DEV_DIRECT_PORTAL_MODE ? (
           <Route path={ROUTES.UNAUTHORIZED} element={<Navigate to={ROUTES.HOME} replace />} />
         ) : (
@@ -77,14 +116,15 @@ export function AppRouter() {
           }
         >
           <Route index element={<CustomerHomePage />} />
-          <Route path="profile" element={<CustomerProfilePage />} />
-          <Route path="addresses" element={<SavedAddressesPage />} />
-          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
-          <Route path="book" element={<CustomerBookingPage />} />
+          <Route path="book" element={<CustomerBookPage />} />
           <Route path="bookings" element={<CustomerBookingsPage />} />
           <Route path="tracking" element={<CustomerTrackingPage />} />
           <Route path="payments" element={<CustomerPaymentsPage />} />
           <Route path="notifications" element={<CustomerNotificationsPage />} />
+          <Route path="addresses" element={<SavedAddressesPage />} />
+          <Route path="profile" element={<CustomerProfilePage />} />
+          <Route path="support" element={<CustomerSupportPage />} />
+          <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
         </Route>
 
         {/* Driver Portal */}
