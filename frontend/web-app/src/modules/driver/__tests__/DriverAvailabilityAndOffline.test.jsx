@@ -5,15 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRIVER_AVAILABILITY, KYC_STATUS } from '@/constants/appConstants';
 import { DriverLayout } from '@/layouts/DriverLayout/DriverLayout';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
+import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import * as driverProfileService from '@/services/driver/driverProfileService';
 import * as driverJobService from '@/services/driver/driverJobService';
 
-function renderDashboard() {
+function renderDashboard(initialEntry = '/driver') {
   return render(
-    <MemoryRouter initialEntries={['/driver']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/driver" element={<DriverLayout />}>
           <Route index element={<DriverHomePage />} />
+          <Route path="requests" element={<DriverRequestsPage />} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -155,5 +157,43 @@ describe('DriverAvailabilityAndOffline integration checks', () => {
     expect(
       await screen.findByRole('button', { name: /Go Offline/i })
     ).toBeDisabled();
+  });
+
+  it('forces Offline display and blocks job acceptance when KYC is pending even if API returns ONLINE', async () => {
+    profileState = {
+      ...profileState,
+      kycStatus: KYC_STATUS.PENDING,
+      availabilityStatus: DRIVER_AVAILABILITY.ONLINE,
+    };
+    vi.spyOn(driverJobService, 'listJobOffers').mockResolvedValue({
+      data: [
+        {
+          id: 'job-pending-kyc-1',
+          bookingNumber: 'PM-DEMO-901',
+          offerStatus: 'AVAILABLE',
+          paymentMethod: 'CASH_ON_DELIVERY',
+          estimatedFareInr: 140,
+          estimatedPayoutInr: 119,
+          collectCashInr: 140,
+          estimatedDistanceKm: 4.5,
+          estimatedDurationMin: 18,
+          estimatedWeightKg: 3,
+          goodsDescription: 'Documents',
+          pickupArea: 'Indiranagar',
+          dropArea: 'Koramangala',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        },
+      ],
+      isSampleData: false,
+    });
+
+    renderDashboard('/driver/requests');
+
+    expect(
+      await screen.findByText(/KYC approval is required before accepting delivery offers/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Online · Ready/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^Offline$/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Accept Job/i })).toBeDisabled();
   });
 });

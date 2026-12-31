@@ -103,6 +103,25 @@ export function DriverHomePage() {
   }
 
   if (error && !profile) {
+    if (error?.response?.status === 404) {
+      return (
+        <div className="rounded-xl border border-brand-200 bg-white p-6 shadow-sm">
+          <h2 className="font-display text-lg font-bold text-slate-900">
+            Complete Your Two-Wheeler Driver Setup
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-600">
+            Your driver profile has not been initialized yet. Complete the short rider
+            registration form to start KYC onboarding.
+          </p>
+          <Link to={DRIVER_ROUTES.apply} className="mt-4 inline-flex">
+            <span className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+              Register as Two-Wheeler Driver
+              <ArrowRight className="h-4 w-4" />
+            </span>
+          </Link>
+        </div>
+      );
+    }
     return (
       <DriverApiErrorBanner
         error={error}

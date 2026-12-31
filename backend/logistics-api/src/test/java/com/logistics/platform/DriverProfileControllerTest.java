@@ -2,6 +2,7 @@ package com.logistics.platform;
 
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.exception.ApiException;
+import com.logistics.platform.driver.dto.ApplyDriverRequest;
 import com.logistics.platform.driver.dto.DriverBankDetailsDto;
 import com.logistics.platform.driver.dto.DriverPortalProfileResponse;
 import com.logistics.platform.driver.dto.DriverReviewDto;
@@ -27,6 +28,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -210,6 +212,69 @@ class DriverProfileControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.bankDetails.verificationStatus").value("PENDING"));
+    }
+
+    @Test
+    void unauthenticatedApplyReturns401() throws Exception {
+        mockMvc.perform(post(DRIVERS_BASE + "/apply")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Karthik Gowda",
+                                  "phoneE164": "+919845012345",
+                                  "operatingCity": "Bengaluru",
+                                  "twoWheelerOnlyAccepted": true
+                                }
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errors[0].code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void customerJwtCanApplyAsDriverAndGetsNotSubmittedProfile() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID driverId = UUID.randomUUID();
+        DriverPortalProfileResponse response = sampleProfile(driverId, userId, "NOT_SUBMITTED", "OFFLINE");
+
+        when(driverProfileService.applyAsDriver(eq(userId), any(ApplyDriverRequest.class))).thenReturn(response);
+
+        mockMvc.perform(post(DRIVERS_BASE + "/apply")
+                        .with(jwt().jwt(j -> j.subject(userId.toString()))
+                                .authorities(() -> "ROLE_CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Karthik Gowda",
+                                  "phoneE164": "+919845012345",
+                                  "operatingCity": "Bengaluru",
+                                  "preferredLanguage": "English / Kannada",
+                                  "serviceAreas": ["Indiranagar", "Koramangala"],
+                                  "twoWheelerOnlyAccepted": true
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.kycStatus").value("NOT_SUBMITTED"))
+                .andExpect(jsonPath("$.data.availabilityStatus").value("OFFLINE"));
+    }
+
+    @Test
+    void applyRejectsMissingTwoWheelerDeclarationAndUnsupportedCity() throws Exception {
+        UUID userId = UUID.randomUUID();
+        mockMvc.perform(post(DRIVERS_BASE + "/apply")
+                        .with(jwt().jwt(j -> j.subject(userId.toString()))
+                                .authorities(() -> "ROLE_CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Karthik Gowda",
+                                  "phoneE164": "+919845012345",
+                                  "operatingCity": "Delhi",
+                                  "twoWheelerOnlyAccepted": false
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_ERROR"));
     }
 
     @Test

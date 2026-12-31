@@ -43,6 +43,7 @@ export function DriverJobDetailPage() {
     kycStatus,
     isOffline,
     refreshProfile,
+    refreshAvailableOffers,
   } = useDriverPortal();
 
   const [offer, setOffer] = useState(null);
@@ -56,9 +57,11 @@ export function DriverJobDetailPage() {
   const [actionError, setActionError] = useState(null);
   const [acceptedSuccess, setAcceptedSuccess] = useState(false);
 
-  const loadJob = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadJob = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [detailRes, activeRes] = await Promise.all([
         driverJobService.getJobDetails(jobId),
@@ -67,9 +70,13 @@ export function DriverJobDetailPage() {
       setOffer(detailRes.data);
       setHasActiveTrip(Boolean(activeRes.data));
     } catch (err) {
-      setError(err);
+      if (!silent) {
+        setError(err);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [jobId]);
 
@@ -98,9 +105,14 @@ export function DriverJobDetailPage() {
       }));
       setHasActiveTrip(true);
       setAcceptedSuccess(true);
-      await refreshProfile();
+      await Promise.all([refreshProfile(), refreshAvailableOffers?.()]);
     } catch (err) {
       setActionError(formatErrorMessage(err));
+      await Promise.all([
+        loadJob({ silent: true }),
+        refreshProfile(),
+        refreshAvailableOffers?.(),
+      ]);
     } finally {
       setAccepting(false);
     }

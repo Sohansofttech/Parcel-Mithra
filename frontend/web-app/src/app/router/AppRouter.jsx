@@ -22,6 +22,7 @@ import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
 import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
+import { DriverApplyPage } from '@/modules/driver/DriverApplyPage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
@@ -86,6 +87,9 @@ export function AppRouter() {
           <Route path="payments" element={<CustomerPaymentsPage />} />
           <Route path="notifications" element={<CustomerNotificationsPage />} />
         </Route>
+
+        {/* Driver Self-Onboarding Entry */}
+        <Route path={ROUTES.DRIVER_APPLY} element={<DriverApplyPage />} />
 
         {/* Driver Portal */}
         <Route

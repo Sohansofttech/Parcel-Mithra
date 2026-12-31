@@ -38,13 +38,17 @@ export function DriverRequestsPage() {
     availabilityStatus,
     kycStatus,
     isOffline,
+    lastOffersSyncedAt,
     refreshProfile,
+    refreshAvailableOffers,
+    dismissNewOfferAlert,
   } = useDriverPortal();
 
   const [offers, setOffers] = useState([]);
   const [activeTrip, setActiveTrip] = useState(null);
   const [activeTab, setActiveTab] = useState('AVAILABLE');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
   const [acceptingId, setAcceptingId] = useState(null);
@@ -53,9 +57,13 @@ export function DriverRequestsPage() {
   const [actionError, setActionError] = useState(null);
   const [acceptedBanner, setAcceptedBanner] = useState(null);
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadRequests = useCallback(async ({ silent = false } = {}) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [offersRes, activeRes] = await Promise.all([
         driverJobService.listJobOffers(),
@@ -63,16 +71,25 @@ export function DriverRequestsPage() {
       ]);
       setOffers(Array.isArray(offersRes.data) ? offersRes.data : []);
       setActiveTrip(activeRes.data || null);
+      dismissNewOfferAlert?.();
     } catch (err) {
-      setError(err);
+      if (!silent) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, []);
+  }, [dismissNewOfferAlert]);
 
   useEffect(() => {
     loadRequests();
   }, [loadRequests]);
+
+  useEffect(() => {
+    if (!lastOffersSyncedAt) return;
+    loadRequests({ silent: true });
+  }, [lastOffersSyncedAt, loadRequests]);
 
   const handleOfferExpire = useCallback((offerId) => {
     setOffers((prev) =>
@@ -82,7 +99,8 @@ export function DriverRequestsPage() {
           : item
       )
     );
-  }, []);
+    refreshAvailableOffers?.();
+  }, [refreshAvailableOffers]);
 
   const handleAccept = async (offerId) => {
     setAcceptingId(offerId);
@@ -103,12 +121,17 @@ export function DriverRequestsPage() {
             : item
         )
       );
-      await refreshProfile();
+      await Promise.all([refreshProfile(), refreshAvailableOffers?.()]);
       setAcceptedBanner(
         `Accepted ${response.data?.bookingNumber || 'delivery offer'}. Proceed to Active Trip to start pickup.`
       );
     } catch (err) {
       setActionError(formatErrorMessage(err));
+      await Promise.all([
+        loadRequests({ silent: true }),
+        refreshProfile(),
+        refreshAvailableOffers?.(),
+      ]);
     } finally {
       setAcceptingId(null);
     }
@@ -186,16 +209,27 @@ export function DriverRequestsPage() {
           <p className="mt-1 text-sm text-slate-600">
             Two-wheeler parcel delivery offers in your Bengaluru service zones.
           </p>
+          {availabilityStatus === DRIVER_AVAILABILITY.ONLINE && !isOffline && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-600" />
+              <span>
+                Live offer feed active · Auto-refreshing every 10s
+                {lastOffersSyncedAt
+                  ? ` · Synced ${new Date(lastOffersSyncedAt).toLocaleTimeString('en-IN')}`
+                  : ''}
+              </span>
+            </p>
+          )}
         </div>
 
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={loadRequests}
-          disabled={loading}
+          onClick={() => loadRequests({ silent: false })}
+          disabled={loading || refreshing}
         >
-          <RefreshCw className="h-3.5 w-3.5" />
+          <RefreshCw className={cn('h-3.5 w-3.5', (loading || refreshing) && 'animate-spin')} />
           Refresh Offers
         </Button>
       </div>

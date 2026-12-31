@@ -40,6 +40,17 @@ export function AuthCallbackPage() {
       if (!active) return;
       if (session?.access_token) {
         setStatus('verified');
+        const postAuthRedirect =
+          typeof sessionStorage !== 'undefined'
+            ? sessionStorage.getItem('pmPostAuthRedirect')
+            : null;
+        if (postAuthRedirect) {
+          sessionStorage.removeItem('pmPostAuthRedirect');
+        }
+        if (postAuthRedirect === ROUTES.DRIVER_APPLY) {
+          navigate(ROUTES.DRIVER_APPLY, { replace: true });
+          return;
+        }
         const role = extractRoleFromSession(session);
         const target = role ? getPortalRouteForRole(role) : ROUTES.HOME;
         navigate(target, { replace: true });

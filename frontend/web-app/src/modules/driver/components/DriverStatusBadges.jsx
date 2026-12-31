@@ -38,8 +38,19 @@ const KYC_META = {
   },
 };
 
-export function AvailabilityStatusBadge({ status = DRIVER_AVAILABILITY.OFFLINE }) {
-  const meta = AVAILABILITY_META[status] || AVAILABILITY_META[DRIVER_AVAILABILITY.OFFLINE];
+export function AvailabilityStatusBadge({
+  status = DRIVER_AVAILABILITY.OFFLINE,
+  kycStatus,
+}) {
+  const effectiveStatus =
+    kycStatus &&
+    kycStatus !== KYC_STATUS.APPROVED &&
+    status === DRIVER_AVAILABILITY.ONLINE
+      ? DRIVER_AVAILABILITY.OFFLINE
+      : status;
+  const meta =
+    AVAILABILITY_META[effectiveStatus] ||
+    AVAILABILITY_META[DRIVER_AVAILABILITY.OFFLINE];
   return (
     <StatusBadge tone={meta.tone}>
       <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />

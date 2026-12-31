@@ -7,16 +7,20 @@ import {
   ExternalLink,
   KeyRound,
   LifeBuoy,
+  Map,
   MapPin,
   Navigation,
   Package,
   Phone,
+  Radio,
+  RefreshCw,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { BOOKING_STATUS, DRIVER_ROUTES } from '@/constants/appConstants';
+import { integrationsConfig } from '@/services/integrations/integrationsConfig';
 import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
 import { TripProgressStepper } from '@/modules/driver/components/TripProgressStepper';
 import { ProofOfDeliveryForm } from '@/modules/driver/components/ProofOfDeliveryForm';
@@ -37,16 +41,54 @@ const inrFormatter = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 });
 
+function formatStopQuery(stop) {
+  if (stop?.latitude !== undefined && stop?.latitude !== null && stop?.longitude !== undefined && stop?.longitude !== null) {
+    return `${stop.latitude},${stop.longitude}`;
+  }
+  return stop?.addressLine || 'Bengaluru, Karnataka';
+}
+
 function buildGoogleMapsUrl(stop) {
-  const query =
-    stop?.latitude !== undefined && stop?.longitude !== undefined
-      ? `${stop.latitude},${stop.longitude}`
-      : stop?.addressLine || 'Bengaluru, Karnataka';
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  const destination = formatStopQuery(stop);
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=two-wheeler`;
+}
+
+function buildFullRouteGoogleMapsUrl(pickupStop, dropStop) {
+  const origin = formatStopQuery(pickupStop);
+  const destination = formatStopQuery(dropStop);
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=two-wheeler`;
+}
+
+function buildEmbedRouteUrl(pickupStop, dropStop) {
+  if (
+    !integrationsConfig.isGoogleMapsConfigured ||
+    pickupStop?.latitude == null ||
+    pickupStop?.longitude == null ||
+    dropStop?.latitude == null ||
+    dropStop?.longitude == null
+  ) {
+    return null;
+  }
+  const params = new URLSearchParams({
+    key: integrationsConfig.googleMapsApiKey,
+    origin: `${pickupStop.latitude},${pickupStop.longitude}`,
+    destination: `${dropStop.latitude},${dropStop.longitude}`,
+    mode: 'driving',
+  });
+  return `https://www.google.com/maps/embed/v1/directions?${params.toString()}`;
 }
 
 export function DriverActiveTripPage() {
-  const { isOffline, refreshProfile, setActiveTripId } = useDriverPortal();
+  const {
+    isOffline,
+    refreshProfile,
+    setActiveTripId,
+    gpsSyncStatus,
+    lastGpsSyncedAt,
+    gpsSyncError,
+    lastKnownCoords,
+    retryGpsSync,
+  } = useDriverPortal();
 
   const [trip, setTrip] = useState(null);
   const [completedTrip, setCompletedTrip] = useState(null);
@@ -60,6 +102,7 @@ export function DriverActiveTripPage() {
   const [deliveryOtpBusy, setDeliveryOtpBusy] = useState(false);
   const [deliveryOtpMsg, setDeliveryOtpMsg] = useState(null);
   const [deliveryOtpError, setDeliveryOtpError] = useState(null);
+  const [showRoutePreview, setShowRoutePreview] = useState(false);
 
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -95,10 +138,15 @@ export function DriverActiveTripPage() {
 
     setTransitioning(true);
     try {
-      const metadata =
-        nextStatus === BOOKING_STATUS.LOADING
-          ? { pickupCode: pickupCode.trim() }
-          : {};
+      const metadata = {
+        ...(nextStatus === BOOKING_STATUS.LOADING ? { pickupCode: pickupCode.trim() } : {}),
+        ...(lastKnownCoords
+          ? {
+              latitude: lastKnownCoords.latitude,
+              longitude: lastKnownCoords.longitude,
+            }
+          : {}),
+      };
       const response = await driverJobService.transitionTripStatus(
         trip.id,
         nextStatus,
@@ -254,6 +302,14 @@ export function DriverActiveTripPage() {
   const cancellable = canCancelTrip(trip.status, trip.allowedTransitions);
   const pickupStop = trip.stops?.find((s) => s.stopType === 'PICKUP') || trip.stops?.[0];
   const dropStop = trip.stops?.find((s) => s.stopType === 'DROP') || trip.stops?.[1];
+  const embedRouteUrl = buildEmbedRouteUrl(pickupStop, dropStop);
+  const formattedSyncTime = lastGpsSyncedAt
+    ? new Date(lastGpsSyncedAt).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -432,7 +488,89 @@ export function DriverActiveTripPage() {
         )}
       </section>
 
-      {/* Pickup & Drop Stops (External Google Maps link only — never fake live map) */}
+      {/* Two-Wheeler Navigation & Live GPS Sync Bar */}
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Radio
+              className={`h-4 w-4 ${
+                gpsSyncStatus === 'error' || gpsSyncStatus === 'offline_queued'
+                  ? 'text-signal-600'
+                  : 'text-emerald-600'
+              }`}
+            />
+            <span className="font-semibold text-slate-900">Trip GPS Telemetry:</span>
+            {gpsSyncStatus === 'synced' && formattedSyncTime ? (
+              <StatusBadge tone="success">Synced · {formattedSyncTime}</StatusBadge>
+            ) : gpsSyncStatus === 'offline_queued' ? (
+              <StatusBadge tone="warning">Offline · Queued for retry</StatusBadge>
+            ) : gpsSyncStatus === 'error' ? (
+              <StatusBadge tone="danger">
+                Sync failed{gpsSyncError ? ` (${gpsSyncError})` : ''}
+              </StatusBadge>
+            ) : gpsSyncStatus === 'syncing' ? (
+              <StatusBadge tone="info">Syncing…</StatusBadge>
+            ) : (
+              <StatusBadge tone="neutral">Waiting for GPS fix</StatusBadge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {gpsSyncStatus === 'error' && !isOffline && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => retryGpsSync?.()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry GPS Sync
+              </Button>
+            )}
+            {pickupStop && dropStop && (
+              <a
+                href={buildFullRouteGoogleMapsUrl(pickupStop, dropStop)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+              >
+                Two-Wheeler Route (Pickup → Drop)
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            {embedRouteUrl && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowRoutePreview((prev) => !prev)}
+              >
+                <Map className="h-3.5 w-3.5" />
+                {showRoutePreview ? 'Hide Map Preview' : 'Show Map Preview'}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {showRoutePreview && embedRouteUrl && (
+          <div className="mt-4 space-y-2">
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <iframe
+                title="Two-wheeler route map preview"
+                src={embedRouteUrl}
+                className="h-64 w-full border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Map preview uses Google Maps road routing; use &ldquo;Open in Google Maps&rdquo; for two-wheeler turn-by-turn navigation.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Pickup & Drop Stops (Two-wheeler Google Maps directions link) */}
       <div className="grid gap-4 md:grid-cols-2">
         {[
           { title: 'Pickup Stop', stop: pickupStop, tone: 'text-emerald-600' },
