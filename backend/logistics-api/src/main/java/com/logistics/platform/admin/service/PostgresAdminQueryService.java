@@ -631,7 +631,11 @@ public class PostgresAdminQueryService implements AdminQueryService {
         String driverStatus = rejectedCount > 0 ? "REJECTED" : (remainingPending == 0 ? "APPROVED" : "PENDING");
 
         jdbc.update(
-                "UPDATE public.driver_profiles SET kyc_status = ?::public.kyc_status WHERE id = ?",
+                "UPDATE public.driver_profiles " +
+                        "SET kyc_status = ?::public.kyc_status, " +
+                        "availability_status = CASE WHEN ? = 'APPROVED' THEN availability_status ELSE 'OFFLINE'::public.driver_availability END " +
+                        "WHERE id = ?",
+                driverStatus,
                 driverStatus,
                 row.driverId()
         );

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Camera,
   FileText,
@@ -7,7 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { KYC_STATUS } from '@/constants/appConstants';
+import { DRIVER_ROUTES, KYC_STATUS } from '@/constants/appConstants';
 import { KycStatusBadge } from '@/modules/driver/components/DriverStatusBadges';
 import { getDocumentFileError } from '@/modules/driver/utils/driverValidators';
 import { cn } from '@/utils/formatters';
@@ -139,19 +140,29 @@ export function DocumentUploadCard({
           className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
         >
           <span>{displayError}</span>
-          {uploadError && !localError && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleRetryClick}
-              disabled={uploading || disabled}
-              className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Retry Upload
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {/register your two-wheeler|VEHICLE_NOT_REGISTERED/i.test(displayError) && (
+              <Link
+                to={DRIVER_ROUTES.vehicle}
+                className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700"
+              >
+                Register Two-Wheeler →
+              </Link>
+            )}
+            {uploadError && !localError && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRetryClick}
+                disabled={uploading || disabled}
+                className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry Upload
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

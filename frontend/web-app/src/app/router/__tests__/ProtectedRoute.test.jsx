@@ -15,6 +15,7 @@ vi.mock('@/constants/appConstants', async (importOriginal) => {
     ...actual,
     IS_DEV_DIRECT_PORTAL_MODE: false,
     LOCAL_ADMIN_DASHBOARD_PREVIEW: false,
+    LOCAL_CUSTOMER_DEMO_MODE: false,
   };
 });
 
@@ -92,6 +93,20 @@ describe('ProtectedRoute for Driver Portal', () => {
       isAuthConfigured: true,
       isAuthenticated: true,
       role: ROLES.DRIVER,
+    });
+
+    expect(
+      screen.getByText('Driver Portal Protected Content')
+    ).toBeInTheDocument();
+  });
+
+  it('renders driver portal children when multi-role user includes DRIVER', () => {
+    renderProtectedDriverRoute({
+      loading: false,
+      isAuthConfigured: true,
+      isAuthenticated: true,
+      role: ROLES.CUSTOMER,
+      user: { roles: [ROLES.CUSTOMER, ROLES.DRIVER] },
     });
 
     expect(

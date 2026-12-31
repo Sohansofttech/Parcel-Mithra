@@ -16,7 +16,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping(ApiConstants.API_V1_PREFIX+"/customers/support/tickets")
-@PreAuthorize("hasRole('CUSTOMER')")
+@PreAuthorize("hasAnyRole('CUSTOMER', 'SUPER_ADMIN')")
 public class CustomerSupportController {
     private final PortalSupportService service; private final CurrentUserService currentUserService;
     public CustomerSupportController(PortalSupportService service,CurrentUserService currentUserService){this.service=service;this.currentUserService=currentUserService;}

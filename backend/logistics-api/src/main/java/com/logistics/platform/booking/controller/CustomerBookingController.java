@@ -6,6 +6,7 @@ import com.logistics.platform.booking.dto.CreateBookingRequest;
 import com.logistics.platform.booking.dto.CustomerBookingTrackingDto;
 import com.logistics.platform.booking.service.BookingService;
 import com.logistics.platform.booking.service.BookingService.BookingCreationResult;
+import com.logistics.platform.booking.service.BookingService.PickupOtpIssuedResponse;
 import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.common.response.PageResponse;
@@ -103,6 +104,16 @@ public class CustomerBookingController {
         return ResponseEntity.ok(ApiResponse.ok(
                 deliveryOtpService.generateForCustomer(id, currentUserService.requireUserId()),
                 "Delivery completion OTP generated",
+                correlationId()
+        ));
+    }
+
+    @PostMapping("/{id}/pickup-otp")
+    @Operation(summary = "Generate or rotate the 4-digit sender Pickup OTP for an assigned booking")
+    public ResponseEntity<ApiResponse<PickupOtpIssuedResponse>> requestPickupOtp(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                bookingService.generatePickupOtp(id, currentUserService.requireUserId()),
+                "Pickup OTP generated",
                 correlationId()
         ));
     }

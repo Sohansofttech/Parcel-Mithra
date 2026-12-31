@@ -1,89 +1,19 @@
 import apiClient from '@/services/api/apiClient';
-import { TWO_WHEELER_CATEGORIES } from '@/constants/appConstants';
+import { BOOKING_STATUS, TWO_WHEELER_CATEGORIES } from '@/constants/appConstants';
 import {
   assertWritableInPreview,
+  buildPreviewTracking,
   DEMO_CUSTOMER_ADDRESSES,
   DEMO_CUSTOMER_PROFILE,
   isCustomerPreviewEnabled,
+  isLocalCustomerPreviewSession,
+  readPreviewAddresses,
+  readPreviewBookings,
+  readPreviewProfile,
+  writePreviewAddresses,
+  writePreviewBookings,
+  writePreviewProfile,
 } from '@/utils/customerPreview';
-
-const STORAGE_PROFILE_KEY = 'pm_demo_customer_profile_v2';
-const STORAGE_ADDRESSES_KEY = 'pm_demo_customer_addresses_v2';
-
-const DEFAULT_PROFILE = {
-  fullName: 'Ananya Rao',
-  email: 'ananya.rao@bengalurulogistics.in',
-  phone: '+919845012345',
-  accountStatus: 'ACTIVE',
-  customerType: 'BUSINESS',
-  companyName: 'Kaveri Wholesale Traders',
-  gstNumber: '29AABCK1234F1Z5',
-  billingAddress: '42, 100 Feet Road, Indiranagar, Bengaluru 560038',
-  defaultCity: 'Bengaluru',
-};
-
-const DEFAULT_ADDRESSES = [
-  {
-    id: 'addr-1',
-    label: 'Indiranagar Warehouse',
-    addressLine: '42, 100 Feet Road, Indiranagar',
-    landmark: 'Near CMH Road Metro Station',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-    postalCode: '560038',
-    contactName: 'Ananya Rao',
-    contactPhone: '+919845012345',
-    latitude: 12.978369,
-    longitude: 77.640836,
-    googlePlaceId: '',
-    isDefault: true,
-  },
-  {
-    id: 'addr-2',
-    label: 'Peenya Distribution Hub',
-    addressLine: 'Plot 18, 2nd Phase, Peenya Industrial Area',
-    landmark: 'Opposite KIADB Gate 3',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-    postalCode: '560058',
-    contactName: 'Ramesh Shetty',
-    contactPhone: '+919900112233',
-    latitude: 13.028513,
-    longitude: 77.519676,
-    googlePlaceId: '',
-    isDefault: false,
-  },
-];
-
-function readLocal(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocal(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors in restricted environments
-  }
-}
-
-/**
- * Only fall back to local demo state when the endpoint itself is not reachable
- * or not implemented (network error, 404, 405, 501).
- * Never mask authentication/authorization errors (401/403).
- */
-function isEndpointUnavailable(error) {
-  if (!import.meta.env.DEV) {
-    return false;
-  }
-  const status = error?.response?.status;
-  return !error?.response || [404, 405, 501].includes(status);
-}
 
 function toUpdateProfilePayload(payload) {
   return {
@@ -127,104 +57,74 @@ export const customerService = {
     if (isCustomerPreviewEnabled()) {
       return { data: DEMO_CUSTOMER_PROFILE, isDemo: true, isPreview: true };
     }
-    try {
-      const { data } = await apiClient.get('/customers/me');
-      return { data: data?.data ?? data, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        return { data: readLocal(STORAGE_PROFILE_KEY, DEFAULT_PROFILE), isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      return { data: readPreviewProfile(), isDemo: true, isPreview: true };
     }
+    const { data } = await apiClient.get('/customers/me');
+    return { data: data?.data ?? data, isDemo: false };
   },
 
   async updateProfile(payload) {
     assertWritableInPreview();
     const requestBody = toUpdateProfilePayload(payload);
-    try {
-      const { data } = await apiClient.put('/customers/me', requestBody);
-      return { data: data?.data ?? data, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        const updated = {
-          ...readLocal(STORAGE_PROFILE_KEY, DEFAULT_PROFILE),
-          ...requestBody,
-        };
-        writeLocal(STORAGE_PROFILE_KEY, updated);
-        return { data: updated, isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      const updated = { ...readPreviewProfile(), ...requestBody };
+      writePreviewProfile(updated);
+      return { data: updated, isDemo: true, isPreview: true };
     }
+    const { data } = await apiClient.put('/customers/me', requestBody);
+    return { data: data?.data ?? data, isDemo: false };
   },
 
   async getSavedAddresses() {
     if (isCustomerPreviewEnabled()) {
       return { data: DEMO_CUSTOMER_ADDRESSES, isDemo: true, isPreview: true };
     }
-    try {
-      const { data } = await apiClient.get('/customers/me/addresses');
-      return { data: data?.data ?? data, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        return { data: readLocal(STORAGE_ADDRESSES_KEY, DEFAULT_ADDRESSES), isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      return { data: readPreviewAddresses(), isDemo: true, isPreview: true };
     }
+    const { data } = await apiClient.get('/customers/me/addresses');
+    return { data: data?.data ?? data, isDemo: false };
   },
 
   async createAddress(payload) {
     assertWritableInPreview();
     const requestBody = toAddressPayload(payload);
-    try {
-      const { data } = await apiClient.post('/customers/me/addresses', requestBody);
-      return { data: data?.data ?? data, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        const existing = readLocal(STORAGE_ADDRESSES_KEY, DEFAULT_ADDRESSES);
-        const newItem = { ...requestBody, id: `addr-${Date.now()}` };
-        const next = requestBody.isDefault
-          ? [...existing.map((a) => ({ ...a, isDefault: false })), newItem]
-          : [...existing, newItem];
-        writeLocal(STORAGE_ADDRESSES_KEY, next);
-        return { data: newItem, isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      const existing = readPreviewAddresses();
+      const newItem = { ...requestBody, id: `demo-addr-${Date.now()}` };
+      const next = requestBody.isDefault
+        ? [...existing.map((a) => ({ ...a, isDefault: false })), newItem]
+        : [...existing, newItem];
+      writePreviewAddresses(next);
+      return { data: newItem, isDemo: true, isPreview: true };
     }
+    const { data } = await apiClient.post('/customers/me/addresses', requestBody);
+    return { data: data?.data ?? data, isDemo: false };
   },
 
   async updateAddress(id, payload) {
     assertWritableInPreview();
     const requestBody = toAddressPayload(payload);
-    try {
-      const { data } = await apiClient.put(`/customers/me/addresses/${id}`, requestBody);
-      return { data: data?.data ?? data, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        const existing = readLocal(STORAGE_ADDRESSES_KEY, DEFAULT_ADDRESSES);
-        const next = existing.map((addr) => {
-          if (addr.id === id) return { ...addr, ...requestBody };
-          return requestBody.isDefault ? { ...addr, isDefault: false } : addr;
-        });
-        writeLocal(STORAGE_ADDRESSES_KEY, next);
-        return { data: next.find((a) => a.id === id), isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      const existing = readPreviewAddresses();
+      const next = existing.map((addr) => {
+        if (addr.id === id) return { ...addr, ...requestBody };
+        return requestBody.isDefault ? { ...addr, isDefault: false } : addr;
+      });
+      writePreviewAddresses(next);
+      return { data: next.find((a) => a.id === id), isDemo: true, isPreview: true };
     }
+    const { data } = await apiClient.put(`/customers/me/addresses/${id}`, requestBody);
+    return { data: data?.data ?? data, isDemo: false };
   },
 
   async getVehicleCategories() {
-    if (isCustomerPreviewEnabled()) {
+    if (isCustomerPreviewEnabled() || (await isLocalCustomerPreviewSession())) {
       return { data: TWO_WHEELER_CATEGORIES, isDemo: true, isPreview: true };
     }
-    try {
-      const { data } = await apiClient.get('/vehicles/categories');
-      return { data: data?.data ?? data ?? TWO_WHEELER_CATEGORIES, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        return { data: TWO_WHEELER_CATEGORIES, isDemo: true };
-      }
-      throw error;
-    }
+    const { data } = await apiClient.get('/vehicles/categories');
+    return { data: data?.data ?? data ?? TWO_WHEELER_CATEGORIES, isDemo: false };
   },
 
   async createQuote(payload) {
@@ -249,20 +149,37 @@ export const customerService = {
     if (isCustomerPreviewEnabled()) {
       return { data: { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: true, isPreview: true };
     }
-    try {
-      const { data } = await apiClient.get('/customers/bookings', { params: { page, size } });
-      return { data: data?.data ?? data ?? { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        return { data: { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      const all = readPreviewBookings();
+      const start = page * size;
+      const items = all.slice(start, start + size);
+      const totalElements = all.length;
+      const totalPages = Math.max(1, Math.ceil(totalElements / size));
+      return {
+        data: {
+          items,
+          page,
+          size,
+          totalElements,
+          totalPages,
+          hasNext: start + size < totalElements,
+          hasPrevious: page > 0,
+        },
+        isDemo: true,
+        isPreview: true,
+      };
     }
+    const { data } = await apiClient.get('/customers/bookings', { params: { page, size } });
+    return { data: data?.data ?? data ?? { ...EMPTY_BOOKINGS_PAGE, page, size }, isDemo: false };
   },
 
   async getBookingById(id) {
     if (isCustomerPreviewEnabled()) {
       throw new Error('Booking details lookup is unavailable in Development Preview Mode.');
+    }
+    if (await isLocalCustomerPreviewSession()) {
+      const found = readPreviewBookings().find((b) => b.bookingId === id) || null;
+      return { data: found, isDemo: true, isPreview: true };
     }
     const { data } = await apiClient.get(`/customers/bookings/${id}`);
     return { data: data?.data ?? data, isDemo: false };
@@ -274,6 +191,10 @@ export const customerService = {
     }
     if (isCustomerPreviewEnabled()) {
       return { data: null, isDemo: true, isPreview: true };
+    }
+    if (await isLocalCustomerPreviewSession()) {
+      const found = readPreviewBookings().find((b) => b.bookingId === bookingId) || readPreviewBookings()[0];
+      return { data: buildPreviewTracking(found), isDemo: true, isPreview: true };
     }
     const { data } = await apiClient.get(`/customers/bookings/${bookingId}/tracking`);
     return { data: data?.data ?? data, isDemo: false };
@@ -290,25 +211,103 @@ export const customerService = {
 
   async cancelBooking(id, reason) {
     assertWritableInPreview();
+    if (await isLocalCustomerPreviewSession()) {
+      const next = readPreviewBookings().map((b) =>
+        b.bookingId === id
+          ? { ...b, status: BOOKING_STATUS.CANCELLED_BY_CUSTOMER, cancellationReason: reason?.trim() || null }
+          : b
+      );
+      writePreviewBookings(next);
+      return { data: next.find((b) => b.bookingId === id) || null, isDemo: true, isPreview: true };
+    }
     const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
       reason: reason?.trim() || null,
     });
     return { data: data?.data ?? data, isDemo: false };
   },
 
+  async generatePickupOtp(bookingId) {
+    if (!bookingId) {
+      throw new Error('Booking ID is required.');
+    }
+    if (isCustomerPreviewEnabled()) {
+      throw new Error('Pickup OTP generation is unavailable in Development Preview Mode.');
+    }
+    if (await isLocalCustomerPreviewSession()) {
+      return {
+        data: {
+          bookingId,
+          otpType: 'PICKUP',
+          otp: '4829',
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        },
+        isDemo: true,
+        isPreview: true,
+      };
+    }
+    const { data } = await apiClient.post(`/customers/bookings/${bookingId}/pickup-otp`);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async listSupportTickets(signal) {
+    if (shouldUseLocalCustomerDemo()) {
+      return { data: [], isDemo: true };
+    }
+    const { data } = await apiClient.get('/customers/support/tickets', { signal });
+    const list = data?.data ?? data;
+    return { data: Array.isArray(list) ? list : [], isDemo: false };
+  },
+
+  async createSupportTicket({ category, bookingNumber, subject, description }) {
+    assertWritableInPreview();
+    if (shouldUseLocalCustomerDemo()) {
+      const err = new Error('Support tickets require live backend');
+      err.code = 'DEMO_UNSUPPORTED';
+      throw err;
+    }
+    const { data } = await apiClient.post('/customers/support/tickets', {
+      category: category || 'BOOKING',
+      bookingNumber: bookingNumber?.trim() || null,
+      subject: subject?.trim() || null,
+      description: description?.trim(),
+    });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
+  async submitReview({ bookingId, rating, comment }) {
+    assertWritableInPreview();
+    if (!bookingId) {
+      throw new Error('Booking ID is required.');
+    }
+    if (await isLocalCustomerPreviewSession()) {
+      return {
+        data: {
+          id: `demo-rev-${Date.now()}`,
+          bookingId,
+          rating: Number(rating),
+          comment: comment?.trim() || '',
+          createdAt: new Date().toISOString(),
+        },
+        isDemo: true,
+        isPreview: true,
+      };
+    }
+    const { data } = await apiClient.post('/reviews', {
+      bookingId,
+      rating: Number(rating),
+      comment: comment?.trim() || null,
+    });
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
   async deleteAddress(id) {
     assertWritableInPreview();
-    try {
-      await apiClient.delete(`/customers/me/addresses/${id}`);
-      return { isDemo: false };
-    } catch (error) {
-      if (isEndpointUnavailable(error)) {
-        const existing = readLocal(STORAGE_ADDRESSES_KEY, DEFAULT_ADDRESSES);
-        const next = existing.filter((addr) => addr.id !== id);
-        writeLocal(STORAGE_ADDRESSES_KEY, next);
-        return { isDemo: true };
-      }
-      throw error;
+    if (await isLocalCustomerPreviewSession()) {
+      const existing = readPreviewAddresses();
+      writePreviewAddresses(existing.filter((addr) => addr.id !== id));
+      return { isDemo: true, isPreview: true };
     }
+    await apiClient.delete(`/customers/me/addresses/${id}`);
+    return { isDemo: false };
   },
 };

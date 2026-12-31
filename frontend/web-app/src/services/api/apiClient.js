@@ -87,6 +87,14 @@ export function registerAccessTokenGetter(fn) {
   accessTokenGetter = typeof fn === 'function' ? fn : () => null;
 }
 
+export async function getRegisteredAccessToken() {
+  try {
+    return await accessTokenGetter();
+  } catch {
+    return null;
+  }
+}
+
 export function registerTokenRefresher(fn) {
   tokenRefresher = typeof fn === 'function' ? fn : null;
 }

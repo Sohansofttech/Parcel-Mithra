@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Landmark, Wallet } from 'lucide-react';
+import {
+  AlertTriangle,
+  Banknote,
+  CheckCircle2,
+  Landmark,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { DRIVER_ROUTES, EARNING_ENTRY_TYPE } from '@/constants/appConstants';
+import { DRIVER_ROUTES, EARNING_ENTRY_TYPE, KYC_STATUS } from '@/constants/appConstants';
+import { useDriverPortal } from '@/modules/driver/context/DriverPortalContext';
+import { KycStatusBadge } from '@/modules/driver/components/DriverStatusBadges';
 import {
   EarningsSummaryCards,
   formatInr,
@@ -16,7 +26,8 @@ import {
 } from '@/modules/driver/components/DriverStateFeedback';
 import * as driverEarningsService from '@/services/driver/driverEarningsService';
 import * as driverJobService from '@/services/driver/driverJobService';
-import { cn } from '@/utils/formatters';
+import * as driverSupportService from '@/services/driver/driverSupportService';
+import { cn, formatErrorMessage } from '@/utils/formatters';
 
 const PERIOD_OPTIONS = [
   { key: 'today', label: 'Today' },
@@ -45,6 +56,7 @@ function formatDateTime(isoString) {
 }
 
 export function DriverEarningsPage() {
+  const { profile, isOffline } = useDriverPortal();
   const [activeTab, setActiveTab] = useState('LEDGER');
   const [period, setPeriod] = useState('all');
 
@@ -56,6 +68,12 @@ export function DriverEarningsPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const [showSettlePanel, setShowSettlePanel] = useState(false);
+  const [settlementRef, setSettlementRef] = useState('');
+  const [submittingSettle, setSubmittingSettle] = useState(false);
+  const [settleError, setSettleError] = useState(null);
+  const [settleTicket, setSettleTicket] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -84,6 +102,38 @@ export function DriverEarningsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const cashDueInr = Number(summary?.cashDueInr ?? profile?.cashDueInr ?? 0);
+  const cashDueLimitInr = Number(summary?.cashDueLimitInr ?? profile?.cashDueLimitInr ?? 1500);
+  const cashJobsBlocked = Boolean(summary?.cashJobsBlocked ?? profile?.cashJobsBlocked);
+  const cashRatioPct = cashDueLimitInr > 0
+    ? Math.min(100, Math.round((cashDueInr / cashDueLimitInr) * 100))
+    : 0;
+  const bankDetails = profile?.bankDetails || null;
+  const bankVerificationStatus = bankDetails?.verificationStatus || KYC_STATUS.NOT_SUBMITTED;
+
+  const handleRequestCashSettlement = async (event) => {
+    event.preventDefault();
+    setSettleError(null);
+    setSubmittingSettle(true);
+    try {
+      const cleanRef = settlementRef.trim();
+      const res = await driverSupportService.createSupportTicket({
+        category: 'PAYOUT_OR_CASH',
+        subject: `COD cash commission settlement (${formatInr(cashDueInr)})`,
+        description: cleanRef
+          ? `Requesting verification and clearance of COD cash commission due (${formatInr(cashDueInr)}). Transfer/UTR reference: ${cleanRef}.`
+          : `Requesting operations instructions/link to settle COD cash commission due (${formatInr(cashDueInr)}).`,
+      });
+      setSettleTicket(res.data);
+      setShowSettlePanel(false);
+      setSettlementRef('');
+    } catch (err) {
+      setSettleError(formatErrorMessage(err));
+    } finally {
+      setSubmittingSettle(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -135,6 +185,159 @@ export function DriverEarningsPage() {
       ) : (
         <>
           <EarningsSummaryCards summary={summary} />
+
+          {/* Cash-on-Delivery Settlement & Unblock Card */}
+          {(cashDueInr > 0 || cashJobsBlocked) && (
+            <section
+              aria-label="Cash-on-delivery commission settlement"
+              className={cn(
+                'rounded-xl border p-5 shadow-sm',
+                cashJobsBlocked
+                  ? 'border-rose-200 bg-rose-50/70'
+                  : 'border-amber-200 bg-signal-50/70'
+              )}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cashJobsBlocked ? (
+                      <AlertTriangle className="h-4 w-4 text-rose-600" />
+                    ) : (
+                      <Banknote className="h-4 w-4 text-signal-600" />
+                    )}
+                    <h3 className="font-display text-sm font-bold text-slate-900">
+                      {cashJobsBlocked
+                        ? 'COD Orders Paused — Settle Cash Commission Due'
+                        : 'Cash Commission Balance'}
+                    </h3>
+                    <StatusBadge tone={cashJobsBlocked ? 'danger' : 'warning'}>
+                      {cashJobsBlocked ? 'COD Blocked' : `${cashRatioPct}% of limit`}
+                    </StatusBadge>
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    {cashJobsBlocked
+                      ? 'Your unpaid Cash-on-Delivery platform commission reached the limit. Settle your cash balance with operations to resume receiving COD offers.'
+                      : 'Platform commission from Cash-on-Delivery trips is tracked here. Settle before reaching the limit to keep COD offers active.'}
+                  </p>
+                  <div className="h-2 w-full max-w-sm overflow-hidden rounded-full bg-white/80 ring-1 ring-slate-200">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all',
+                        cashJobsBlocked ? 'bg-rose-600' : 'bg-signal-500'
+                      )}
+                      style={{ width: `${cashRatioPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={cashJobsBlocked ? 'primary' : 'outline'}
+                  disabled={isOffline}
+                  onClick={() => {
+                    setShowSettlePanel((prev) => !prev);
+                    setSettleError(null);
+                  }}
+                >
+                  {showSettlePanel ? 'Hide Settlement Form' : 'Settle Cash Due'}
+                </Button>
+              </div>
+
+              {settleTicket && (
+                <div
+                  role="status"
+                  className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950"
+                >
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>
+                      Settlement request <strong>{settleTicket.ticketNumber}</strong> logged with operations. Cash ledger updates once verified.
+                    </span>
+                  </div>
+                  <Link
+                    to={DRIVER_ROUTES.support}
+                    className="font-semibold text-brand-700 hover:underline"
+                  >
+                    View Ticket →
+                  </Link>
+                </div>
+              )}
+
+              {showSettlePanel && (
+                <form
+                  onSubmit={handleRequestCashSettlement}
+                  className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs"
+                >
+                  <p className="font-semibold text-slate-900">
+                    Request Cash Commission Settlement ({formatInr(cashDueInr)})
+                  </p>
+                  <p className="text-slate-600">
+                    Online self-pay checkout for COD commission requires the Shared Backend Razorpay settlement module. In the meantime, submit your bank/UPI transfer UTR or request a hub/operations clearance link below.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="cod-settlement-utr"
+                      className="block font-medium text-slate-700"
+                    >
+                      UPI / Bank Transfer UTR Reference (Optional)
+                    </label>
+                    <input
+                      id="cod-settlement-utr"
+                      type="text"
+                      value={settlementRef}
+                      onChange={(e) => setSettlementRef(e.target.value)}
+                      placeholder="e.g. UTR436512890123 (leave blank to request payment link)"
+                      className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
+                    />
+                  </div>
+                  {settleError && (
+                    <p role="alert" className="text-rose-700">
+                      {settleError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowSettlePanel(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" disabled={submittingSettle || isOffline}>
+                      {submittingSettle ? 'Submitting…' : 'Submit Settlement Request'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
+
+          {/* Payout Bank Verification Strip */}
+          <section
+            aria-label="Payout bank verification status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-brand-600" />
+              <span className="font-semibold text-slate-900">Payout Bank Account:</span>
+              {bankDetails ? (
+                <span className="text-slate-700">
+                  {bankDetails.bankName} · {bankDetails.accountNumberMasked} ({bankDetails.ifscCode})
+                </span>
+              ) : (
+                <span className="text-slate-500">No payout bank account saved yet</span>
+              )}
+              <KycStatusBadge status={bankVerificationStatus} />
+            </div>
+            <Link
+              to={DRIVER_ROUTES.profile}
+              className="font-semibold text-brand-700 hover:underline"
+            >
+              {bankDetails ? 'Manage Bank Details →' : 'Add Bank Account →'}
+            </Link>
+          </section>
 
           {/* View Tabs */}
           <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">

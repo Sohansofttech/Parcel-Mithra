@@ -71,7 +71,7 @@ app:
     anon-key: ${SUPABASE_ANON_KEY:}
     service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
     storage:
-      bucket: ${SUPABASE_STORAGE_BUCKET:parcel-mithra-private}
+      bucket: ${SUPABASE_STORAGE_BUCKET:driver-documents}
       project-url: ${SUPABASE_URL:}
       service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
       signed-url-ttl-seconds: ${SUPABASE_STORAGE_SIGNED_URL_TTL:300}
@@ -108,6 +108,7 @@ app:
       geocode-api-url: ${GOOGLE_MAPS_GEOCODE_API_URL:https://maps.googleapis.com/maps/api/geocode/json}
       eta-min-distance-delta-meters: ${GOOGLE_MAPS_ETA_MIN_DELTA_M:50}
       eta-min-refresh-seconds: ${GOOGLE_MAPS_ETA_MIN_REFRESH_SEC:30}
+      allow-dev-haversine-fallback: ${GOOGLE_MAPS_ALLOW_DEV_FALLBACK:false}
     sms:
       api-key: ${SMS_PROVIDER_API_KEY:}
       sender-id: ${SMS_PROVIDER_SENDER_ID:}

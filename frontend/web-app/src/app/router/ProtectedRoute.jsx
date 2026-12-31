@@ -4,6 +4,7 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import {
   IS_DEV_DIRECT_PORTAL_MODE,
   LOCAL_ADMIN_DASHBOARD_PREVIEW,
+  LOCAL_CUSTOMER_DEMO_MODE,
   ROLES,
   ROUTES,
 } from '@/constants/appConstants';
@@ -23,7 +24,7 @@ import { isCustomerPreviewDismissed, isCustomerPreviewEnabled } from '@/utils/cu
  * Backend APIs remain protected by Spring Security regardless of frontend route guards.
  */
 export function ProtectedRoute({ allowedRoles = [], children }) {
-  const { isAuthenticated, isAuthConfigured, isCustomerPreview, role, loading } = useAuth();
+  const { isAuthenticated, isAuthConfigured, isCustomerPreview, role, user, loading } = useAuth();
   const location = useLocation();
 
   const isLocalAdminDashboardPreview =
@@ -36,7 +37,13 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     isCustomerPreview &&
     allowedRoles.includes(ROLES.CUSTOMER);
 
-  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview || isDevCustomerPreview) {
+  const isLocalCustomerDemo =
+    !isAuthenticated &&
+    LOCAL_CUSTOMER_DEMO_MODE &&
+    !isCustomerPreviewDismissed() &&
+    allowedRoles.includes(ROLES.CUSTOMER);
+
+  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview || isDevCustomerPreview || isLocalCustomerDemo) {
     return children;
   }
 
@@ -69,7 +76,14 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     return <Navigate to={ROUTES.LOGIN} state={{ from: location }} replace />;
   }
 
-  if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
+  const effectiveRoles =
+    Array.isArray(user?.roles) && user.roles.length > 0
+      ? user.roles
+      : role
+        ? [role]
+        : [];
+
+  if (allowedRoles.length > 0 && !allowedRoles.some((allowed) => effectiveRoles.includes(allowed))) {
     return <Navigate to={ROUTES.UNAUTHORIZED} replace />;
   }
 

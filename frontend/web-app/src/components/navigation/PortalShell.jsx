@@ -23,6 +23,8 @@ export function PortalShell({
   navItems,
   navGroups,
   settingsPath,
+  headerExtras = null,
+  mobileBottomNav = null,
   tone = 'light',
   accentBadge = 'Foundation Shell',
   showPortalSwitcher = true,
@@ -265,6 +267,7 @@ export function PortalShell({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {headerExtras}
             {showPortalSwitcher && (
               <Link
                 to={ROUTES.HOME}
@@ -299,7 +302,11 @@ export function PortalShell({
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6">{children}</main>
+        <main className={cn('min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6', mobileBottomNav ? 'pb-20 lg:pb-6' : '')}>
+          {children}
+        </main>
+
+        {mobileBottomNav}
 
         <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-500">
           <div className="flex flex-wrap items-center justify-between gap-2">

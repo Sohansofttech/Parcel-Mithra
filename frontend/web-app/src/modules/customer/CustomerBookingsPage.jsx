@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bike, Eye, MapPin, PackagePlus, Search, X, XCircle } from 'lucide-react';
+import { Bike, Eye, KeyRound, MapPin, PackagePlus, Search, X, XCircle } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -42,6 +42,7 @@ export function CustomerBookingsPage() {
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
 
   const [selectedBooking, setSelectedBooking] = useState(null);
@@ -51,11 +52,30 @@ export function CustomerBookingsPage() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
+  const [otpMap, setOtpMap] = useState({});
+  const [otpLoadingId, setOtpLoadingId] = useState(null);
+  const [otpErrorMap, setOtpErrorMap] = useState({});
+
+  const handleGeneratePickupOtp = async (bookingId) => {
+    if (!bookingId) return;
+    setOtpLoadingId(bookingId);
+    setOtpErrorMap((prev) => ({ ...prev, [bookingId]: '' }));
+    try {
+      const res = await customerService.generatePickupOtp(bookingId);
+      setOtpMap((prev) => ({ ...prev, [bookingId]: { ...res.data, isDemo: Boolean(res.isDemo) } }));
+    } catch (err) {
+      setOtpErrorMap((prev) => ({ ...prev, [bookingId]: formatErrorMessage(err) }));
+    } finally {
+      setOtpLoadingId(null);
+    }
+  };
+
   const loadBookings = useCallback(async (targetPage) => {
     setLoading(true);
     setError('');
     try {
       const res = await customerService.getBookings({ page: targetPage, size: 10 });
+      setIsDemo(Boolean(res.isDemo));
       setBookingsPage(
         res.data || { items: [], totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false }
       );
@@ -162,6 +182,12 @@ export function CustomerBookingsPage() {
       )}
 
       {/* Search & Status Filters */}
+      {isDemo && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-2.5 text-xs text-brand-900">
+          <StatusBadge tone="info">DEMO DATA</StatusBadge>
+          <span>Showing sample local preview bookings. Changes stay in your browser preview.</span>
+        </div>
+      )}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-1.5">
           {STATUS_FILTERS.map((f) => (
@@ -215,35 +241,93 @@ export function CustomerBookingsPage() {
           {filteredItems.map((booking) => {
             const id = booking.bookingNumber || booking.bookingId;
             const canCancel = CANCELLABLE_BOOKING_STATUSES.has(booking.status);
+            const canShowPickupOtp = [
+              BOOKING_STATUS.DRIVER_ASSIGNED,
+              BOOKING_STATUS.DRIVER_ARRIVED_PICKUP,
+              'HEADING_TO_PICKUP',
+            ].includes(booking.status);
+            const otpEntry = otpMap[booking.bookingId];
+            const otpExpired =
+              otpEntry?.expiresAt && new Date(otpEntry.expiresAt).getTime() <= Date.now();
+            const otpErr = otpErrorMap[booking.bookingId];
             return (
               <article
                 key={booking.bookingId || id}
-                className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand-200 hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-slate-900">{id}</span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-sm font-bold text-slate-900">
+                      {id}
+                    </span>
                     <StatusBadge tone={getBookingStatusTone(booking.status)}>
                       {booking.status}
                     </StatusBadge>
-                    <span className="text-xs font-semibold text-slate-700">
+                    <span className="font-display text-sm font-bold text-slate-900 tabular-nums">
                       {formatCurrencyINR(booking.quotedAmountInr)}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    <span className="font-medium text-slate-800">Pickup:</span>{' '}
-                    {getStopAddress(booking.stops, 'PICKUP')}
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    <span className="font-medium text-slate-800">Drop:</span>{' '}
-                    {getStopAddress(booking.stops, 'DROP')}
-                  </p>
+                  <div className="space-y-1 text-xs text-slate-600">
+                    <p className="flex items-center gap-2">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                        P
+                      </span>
+                      <span className="truncate">
+                        <span className="font-medium text-slate-800">Pickup:</span>{' '}
+                        {getStopAddress(booking.stops, 'PICKUP')}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white">
+                        D
+                      </span>
+                      <span className="truncate">
+                        <span className="font-medium text-slate-800">Drop:</span>{' '}
+                        {getStopAddress(booking.stops, 'DROP')}
+                      </span>
+                    </p>
+                  </div>
                   <p className="text-xs text-slate-500">
                     Booked: {formatDateTime(booking.createdAt)} · {booking.vehicleCategory}
                   </p>
+                  {otpEntry && (
+                    <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs text-brand-900">
+                      <span className="font-semibold">
+                        Pickup Code{otpEntry.isDemo ? ' (Demo)' : ''}:
+                      </span>
+                      <span className="font-mono text-sm font-bold tracking-widest">
+                        {otpEntry.otp}
+                      </span>
+                      {otpEntry.expiresAt && (
+                        <span className={otpExpired ? 'text-rose-700 font-semibold' : 'text-brand-700'}>
+                          {otpExpired ? 'Expired — regenerate' : `Valid until ${formatDateTime(otpEntry.expiresAt)}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {otpErr && (
+                    <p role="alert" className="text-xs text-rose-700">
+                      {otpErr}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 flex-wrap gap-2">
+                  {canShowPickupOtp && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isCustomerPreview || otpLoadingId === booking.bookingId}
+                      onClick={() => handleGeneratePickupOtp(booking.bookingId)}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {otpLoadingId === booking.bookingId
+                        ? 'Generating…'
+                        : otpEntry
+                        ? 'Regenerate Code'
+                        : 'View Pickup Code'}
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" onClick={() => handleViewDetails(booking)}>
                     <Eye className="h-3.5 w-3.5" />
                     View Details

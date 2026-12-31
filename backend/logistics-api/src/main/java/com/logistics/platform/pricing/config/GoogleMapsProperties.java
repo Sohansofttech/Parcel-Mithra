@@ -12,6 +12,7 @@ public class GoogleMapsProperties {
     private String routesApiUrl = "https://routes.googleapis.com/directions/v2:computeRoutes";
     private int connectTimeoutMs = 3000;
     private int readTimeoutMs = 5000;
+    private boolean allowDevHaversineFallback = false;
 
     public String getServerApiKey() {
         return serverApiKey;
@@ -43,6 +44,14 @@ public class GoogleMapsProperties {
 
     public void setReadTimeoutMs(int readTimeoutMs) {
         this.readTimeoutMs = readTimeoutMs;
+    }
+
+    public boolean isAllowDevHaversineFallback() {
+        return allowDevHaversineFallback;
+    }
+
+    public void setAllowDevHaversineFallback(boolean allowDevHaversineFallback) {
+        this.allowDevHaversineFallback = allowDevHaversineFallback;
     }
 
     public boolean isConfigured() {

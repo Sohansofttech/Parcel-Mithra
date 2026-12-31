@@ -284,6 +284,7 @@ public class PostgresDriverOnboardingService implements DriverOnboardingService 
                             "SET government_id_type = ?, government_id_masked = ?, " +
                             "license_number = ?, license_expiry_date = ?, license_class = ?, " +
                             "kyc_status = 'PENDING'::public.kyc_status, " +
+                            "availability_status = 'OFFLINE'::public.driver_availability, " +
                             "kyc_rejection_reason = NULL, " +
                             "onboarding_submitted_at = NOW() " +
                             "WHERE id = ?",

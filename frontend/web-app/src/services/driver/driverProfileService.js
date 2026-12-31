@@ -4,6 +4,25 @@ import { runDriverService } from './driverServiceHelper';
 
 const VALID_AVAILABILITY_STATES = new Set(Object.values(DRIVER_AVAILABILITY));
 
+export async function applyAsDriver(payload) {
+  const safePayload = {
+    fullName: payload?.fullName?.trim(),
+    phoneE164: payload?.phoneE164?.trim(),
+    operatingCity: payload?.operatingCity?.trim() || 'Bengaluru',
+    preferredLanguage: payload?.preferredLanguage?.trim() || 'English / Kannada',
+    serviceAreas: Array.isArray(payload?.serviceAreas) ? payload.serviceAreas : [],
+    twoWheelerOnlyAccepted: Boolean(payload?.twoWheelerOnlyAccepted),
+  };
+
+  if (!safePayload.twoWheelerOnlyAccepted) {
+    throw new Error('Confirm you operate a two-wheeler delivery vehicle (max 50 kg payload).');
+  }
+
+  return runDriverService({
+    liveRequest: () => apiClient.post('/driver/apply', safePayload),
+  });
+}
+
 export async function getProfile() {
   return runDriverService({
     liveRequest: () => apiClient.get('/driver/me'),

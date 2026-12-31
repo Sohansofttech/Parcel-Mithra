@@ -230,7 +230,7 @@ class PostgresDriverOnboardingServiceTest {
         assertEquals("PENDING", response.kycStatus());
         assertNotEquals("APPROVED", response.kycStatus());
         verify(jdbc).update(
-                contains("kyc_status = 'PENDING'::public.kyc_status"),
+                contains("availability_status = 'OFFLINE'::public.driver_availability"),
                 eq("AADHAAR"),
                 eq("XXXX-XXXX-4912"),
                 eq("KA0320210045812"),
