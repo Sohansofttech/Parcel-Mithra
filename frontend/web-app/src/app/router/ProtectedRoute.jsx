@@ -4,6 +4,7 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import {
   IS_DEV_DIRECT_PORTAL_MODE,
   LOCAL_ADMIN_DASHBOARD_PREVIEW,
+  LOCAL_CUSTOMER_DEMO_MODE,
   ROLES,
   ROUTES,
 } from '@/constants/appConstants';
@@ -36,7 +37,12 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     isCustomerPreview &&
     allowedRoles.includes(ROLES.CUSTOMER);
 
-  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview || isDevCustomerPreview) {
+  const isLocalCustomerDemo =
+    LOCAL_CUSTOMER_DEMO_MODE &&
+    !isCustomerPreviewDismissed() &&
+    allowedRoles.includes(ROLES.CUSTOMER);
+
+  if (IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview || isDevCustomerPreview || isLocalCustomerDemo) {
     return children;
   }
 

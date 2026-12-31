@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Bike,
+  CheckCircle2,
   Clock,
   Info,
   KeyRound,
   MapPin,
   PackagePlus,
+  Phone,
   RefreshCw,
   Star,
   UserCheck,
@@ -21,6 +23,7 @@ import {
   ACTIVE_BOOKING_STATUSES,
   getBookingStatusTone,
 } from '@/modules/customer/utils/bookingHelpers';
+import { BOOKING_STATUS } from '@/constants/appConstants';
 import { useAuth } from '@/hooks/useAuth';
 import { customerService } from '@/services/api/customerService';
 import { formatDateTime, formatErrorMessage } from '@/utils/formatters';
@@ -45,10 +48,20 @@ export function CustomerTrackingPage() {
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpError, setOtpError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [isDemo, setIsDemo] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [trackingError, setTrackingError] = useState('');
   const [authBlocked, setAuthBlocked] = useState(false);
+
+  const [pickupOtp, setPickupOtp] = useState(null);
+  const [otpLoading, setOtpLoading] = useState(false);
+
+  const [rating, setRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [submittedReviews, setSubmittedReviews] = useState({});
   const [isPageVisible, setIsPageVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
   );
@@ -89,6 +102,7 @@ export function CustomerTrackingPage() {
           return;
         }
         setTracking(res?.data || null);
+        if (res?.isDemo) setIsDemo(true);
         setAuthBlocked(false);
       } catch (err) {
         if (!isMountedRef.current || activeBookingIdRef.current !== bookingId) {
@@ -118,6 +132,7 @@ export function CustomerTrackingPage() {
       try {
         const listRes = await customerService.getBookings({ page: 0, size: 20 });
         if (!isMountedRef.current) return;
+        setIsDemo(Boolean(listRes.isDemo));
         const items = Array.isArray(listRes.data?.items) ? listRes.data.items : [];
         setBookings(items);
 
@@ -167,6 +182,7 @@ export function CustomerTrackingPage() {
     const bookingId = selectedBooking?.bookingId;
     if (
       isCustomerPreview ||
+      isDemo ||
       !bookingId ||
       !isActiveTrip ||
       !isPageVisible ||
@@ -185,6 +201,7 @@ export function CustomerTrackingPage() {
   }, [
     selectedBooking?.bookingId,
     isCustomerPreview,
+    isDemo,
     isActiveTrip,
     isPageVisible,
     authBlocked,
@@ -221,6 +238,41 @@ export function CustomerTrackingPage() {
     }
   };
 
+  const handleGeneratePickupOtp = async () => {
+    const bookingId = selectedBooking?.bookingId;
+    if (!bookingId) return;
+    setOtpLoading(true);
+    setOtpError('');
+    try {
+      const res = await customerService.generatePickupOtp(bookingId);
+      setPickupOtp({ ...res.data, isDemo: Boolean(res.isDemo) });
+    } catch (err) {
+      setOtpError(formatErrorMessage(err));
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    const bookingId = selectedBooking?.bookingId;
+    if (!bookingId || submittedReviews[bookingId]) return;
+    setReviewSubmitting(true);
+    setReviewError('');
+    try {
+      const res = await customerService.submitReview({
+        bookingId,
+        rating,
+        comment: reviewComment,
+      });
+      setSubmittedReviews((prev) => ({ ...prev, [bookingId]: res.data }));
+    } catch (err) {
+      setReviewError(formatErrorMessage(err));
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
   if (loading) {
     return <LoadingState label="Loading shipment tracking…" />;
   }
@@ -233,6 +285,17 @@ export function CustomerTrackingPage() {
 
   const displayEvents = Array.isArray(tracking?.events) ? tracking.events : [];
   const driverInfo = tracking?.driver || null;
+  const driverPhone = driverInfo?.phone || driverInfo?.driverPhone || null;
+  const canGeneratePickupOtp = [
+    BOOKING_STATUS.DRIVER_ASSIGNED,
+    BOOKING_STATUS.DRIVER_ARRIVED_PICKUP,
+    'HEADING_TO_PICKUP',
+  ].includes(effectiveStatus);
+  const isCompletedTrip = effectiveStatus === BOOKING_STATUS.COMPLETED;
+  const podSummary = tracking?.proofOfDelivery || null;
+  const submittedReview = selectedBooking?.bookingId
+    ? submittedReviews[selectedBooking.bookingId]
+    : null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -305,6 +368,14 @@ export function CustomerTrackingPage() {
         />
       ) : (
         <div className="space-y-6">
+          {isDemo && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-2.5 text-xs text-brand-900">
+              <StatusBadge tone="info">DEMO TRACKING</StatusBadge>
+              <span>
+                Demo tracking preview — simulated driver, stops, and timeline (real-time driver GPS is not simulated).
+              </span>
+            </div>
+          )}
           {bookings.length > 1 && (
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <label htmlFor="tracking-select" className="block text-xs font-medium text-slate-600">
@@ -353,6 +424,7 @@ export function CustomerTrackingPage() {
               stops={displayStops}
               latestLocation={tracking?.latestLocation || null}
               isActiveTrip={isActiveTrip}
+              isDemo={isDemo}
             />
 
             {!isCustomerPreview && isActiveTrip && (
@@ -398,6 +470,12 @@ export function CustomerTrackingPage() {
                       <p className="text-sm font-semibold text-slate-900">
                         {driverInfo.driverName || 'Assigned Driver'}
                       </p>
+                      {driverPhone && (
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-700">
+                          <Phone className="h-3.5 w-3.5 text-slate-400" />
+                          <span>{driverPhone}</span>
+                        </p>
+                      )}
                       <p className="flex items-center gap-1.5 text-xs text-slate-600">
                         <Bike className="h-3.5 w-3.5 text-slate-400" />
                         <span>
@@ -421,15 +499,72 @@ export function CustomerTrackingPage() {
               </div>
             )}
 
+            {canGeneratePickupOtp && (
+              <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-900">
+                      Pickup Verification Code
+                    </p>
+                    <p className="mt-0.5 text-xs text-brand-800">
+                      Share this code with your assigned driver at pickup so they can start the trip.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isCustomerPreview || otpLoading}
+                    onClick={handleGeneratePickupOtp}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    {otpLoading ? 'Generating…' : pickupOtp ? 'Regenerate Code' : 'View Pickup Code'}
+                  </Button>
+                </div>
+                {pickupOtp && pickupOtp.bookingId === selectedBooking.bookingId && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-brand-200 bg-white px-3.5 py-2.5 text-xs">
+                    <span className="font-semibold text-slate-700">
+                      Code{pickupOtp.isDemo ? ' (Demo)' : ''}:
+                    </span>
+                    <span className="font-mono text-base font-bold tracking-widest text-brand-900">
+                      {pickupOtp.otp}
+                    </span>
+                    {pickupOtp.expiresAt && (
+                      <span
+                        className={
+                          new Date(pickupOtp.expiresAt).getTime() <= Date.now()
+                            ? 'font-semibold text-rose-700'
+                            : 'text-slate-500'
+                        }
+                      >
+                        {new Date(pickupOtp.expiresAt).getTime() <= Date.now()
+                          ? 'Expired — regenerate'
+                          : `Expires ${formatDateTime(pickupOtp.expiresAt)}`}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {otpError && (
+                  <p role="alert" className="mt-2 text-xs text-rose-700">
+                    {otpError}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="grid gap-4 text-sm sm:grid-cols-2">
               {displayStops.map((stop, index) => (
                 <div
                   key={stop.stopId || `${stop.stopType}-${index}`}
                   className="rounded-lg border border-slate-200 p-4"
                 >
-                  <p className="text-xs font-semibold uppercase text-slate-500">
-                    {formatStopTypeLabel(stop.stopType, index)}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white">
+                      {stop.stopType === 'PICKUP' ? 'P' : stop.stopType === 'DROP' ? 'D' : index + 1}
+                    </span>
+                    <p className="text-xs font-semibold uppercase text-slate-500">
+                      {formatStopTypeLabel(stop.stopType, index)}
+                    </p>
+                  </div>
                   <p className="mt-1 font-medium text-slate-900">{stop.addressLine || '—'}</p>
                   {stop.landmark && (
                     <p className="mt-0.5 text-xs text-slate-500">Landmark: {stop.landmark}</p>
@@ -445,6 +580,106 @@ export function CustomerTrackingPage() {
               ))}
             </div>
           </section>
+
+          {isCompletedTrip && (
+            <section className="space-y-5 rounded-xl border border-emerald-200 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                  <h3 className="font-display text-base font-bold text-slate-900">
+                    Delivery Completed &amp; Proof of Delivery
+                  </h3>
+                </div>
+                {tracking?.completedAt && (
+                  <span className="text-xs text-slate-500">
+                    Delivered {formatDateTime(tracking.completedAt)}
+                  </span>
+                )}
+              </div>
+
+              {podSummary ? (
+                <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-2">
+                  <div>
+                    <p className="font-semibold text-slate-700">Recipient / Handover</p>
+                    <p className="mt-0.5 text-slate-900">
+                      {podSummary.recipientName || podSummary.handoverReference || 'Confirmed'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-700">POD Artifacts</p>
+                    <p className="mt-0.5 text-slate-600">
+                      {[
+                        podSummary.hasPhoto ? 'Delivery photo' : null,
+                        podSummary.hasSignature ? 'Recipient signature' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Recorded by driver'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Trip marked completed by the driver. Proof of Delivery is recorded via the Driver Portal POD workflow.
+                </p>
+              )}
+
+              <div className="border-t border-slate-100 pt-4">
+                <h4 className="font-display text-sm font-bold text-slate-900">
+                  Rate Your Delivery
+                </h4>
+                {submittedReview ? (
+                  <div
+                    role="status"
+                    className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900"
+                  >
+                    Thank you! Submitted {submittedReview.rating}/5 star rating
+                    {submittedReview.comment ? ` — "${submittedReview.comment}"` : '.'}
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitReview} className="mt-3 space-y-3">
+                    <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Driver rating">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRating(star)}
+                          aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                          className="rounded p-1 transition hover:bg-amber-50"
+                        >
+                          <Star
+                            className={`h-5 w-5 ${
+                              star <= rating
+                                ? 'fill-amber-400 text-amber-500'
+                                : 'text-slate-300'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                      <span className="ml-2 text-xs font-semibold text-slate-700">
+                        {rating} / 5
+                      </span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Optional feedback about your delivery partner…"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none"
+                    />
+                    {reviewError && (
+                      <p role="alert" className="text-xs text-rose-700">
+                        {reviewError}
+                      </p>
+                    )}
+                    <Button type="submit" size="sm" disabled={isCustomerPreview || reviewSubmitting}>
+                      {reviewSubmitting ? 'Submitting…' : 'Submit Rating'}
+                    </Button>
+                  </form>
+                )}
+              </div>
+            </section>
+          )}
 
           {displayEvents.length > 0 && (
             <section className="rounded-xl border border-slate-200 bg-white p-6">

@@ -50,7 +50,15 @@ export function AuthProvider({ children }) {
         return otpSession.access_token;
       }
       if (authConfig.isConfigured) {
-        const currentSession = await getActiveSession();
+        let currentSession = await getActiveSession();
+        const expiresAtMs = currentSession?.expires_at ? currentSession.expires_at * 1000 : 0;
+        if (currentSession?.refresh_token && expiresAtMs && expiresAtMs <= Date.now() + 30_000) {
+          try {
+            currentSession = await refreshSupabaseSession();
+          } catch {
+            // Fall back to existing session token; response interceptor will handle 401.
+          }
+        }
         const currentToken = currentSession?.access_token || null;
         accessTokenRef.current = currentToken;
         return currentToken;

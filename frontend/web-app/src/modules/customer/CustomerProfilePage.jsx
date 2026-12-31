@@ -22,6 +22,7 @@ export function CustomerProfilePage() {
   const [form, setForm] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isDemo, setIsDemo] = useState(false);
+  const [isPreview, setIsPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -36,6 +37,7 @@ export function CustomerProfilePage() {
       setProfile(res.data);
       setForm(res.data);
       setIsDemo(res.isDemo);
+      setIsPreview(Boolean(res.isPreview));
     } catch (err) {
       setError(
         err?.response?.data?.message || err.message || 'Unable to load customer profile.'
@@ -85,6 +87,7 @@ export function CustomerProfilePage() {
       setProfile(res.data);
       setForm(res.data);
       setIsDemo(res.isDemo);
+      setIsPreview(Boolean(res.isPreview));
       setIsEditing(false);
       setSuccessMsg('Customer profile updated successfully.');
     } catch (err) {
@@ -106,7 +109,7 @@ export function CustomerProfilePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      {isDemo && <DemoDataBanner endpoint="GET / PUT /api/v1/customers/me" />}
+      {isDemo && !isPreview && <DemoDataBanner endpoint="GET / PUT /api/v1/customers/me" />}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>

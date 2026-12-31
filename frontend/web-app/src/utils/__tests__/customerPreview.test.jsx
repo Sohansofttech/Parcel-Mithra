@@ -26,6 +26,7 @@ vi.mock('@/constants/appConstants', async (importOriginal) => {
     ...actual,
     IS_DEV_DIRECT_PORTAL_MODE: false,
     LOCAL_ADMIN_DASHBOARD_PREVIEW: false,
+    LOCAL_CUSTOMER_DEMO_MODE: false,
   };
 });
 
@@ -178,13 +179,11 @@ describe('CustomerHomePage overview', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Welcome back, Demo Customer/i)).toBeTruthy();
+      expect(screen.getByText(/Welcome,\s*Demo Customer/i)).toBeTruthy();
     });
 
     expect(screen.getAllByText('No bookings yet').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Book a Two-Wheeler').length).toBeGreaterThan(0);
-    expect(screen.getByText('demo.customer@parcelmithra.local')).toBeTruthy();
-    expect(screen.getByText('29DEMO00000A1Z5')).toBeTruthy();
+    expect(screen.getByText(/Book your first two-wheeler/i)).toBeTruthy();
   });
 
   it('renders real booking counts, recent bookings, and shipment progress stages', async () => {
@@ -262,21 +261,16 @@ describe('CustomerHomePage overview', () => {
       expect(screen.getByText('PM-2026-001')).toBeTruthy();
     });
 
-    expect(screen.getByText(/Active Shipment Progress — PM-2026-001/)).toBeTruthy();
-    expect(screen.getByText('Booking Received')).toBeTruthy();
-    expect(screen.getByText('Agent Assigned')).toBeTruthy();
-    expect(screen.getByText('Pickup Completed')).toBeTruthy();
-    expect(screen.getByText('Delivered')).toBeTruthy();
-    expect(screen.getByText('View All Bookings')).toBeTruthy();
-    expect(screen.getAllByText('View Details').length).toBe(2);
-    expect(screen.getAllByText(/Track Shipment/).length).toBe(3);
+    expect(screen.getByText('Active Bookings')).toBeTruthy();
+    expect(screen.getByText('Completed Deliveries')).toBeTruthy();
+    expect(screen.getByText('Cancelled Bookings')).toBeTruthy();
+    expect(screen.getAllByText(/Track booking/i).length).toBe(2);
 
     const links = screen.getAllByRole('link');
     const hrefs = links.map((l) => l.getAttribute('href'));
     expect(hrefs).toContain('/customer/bookings');
-    expect(hrefs).toContain('/customer/bookings?status=ACTIVE');
-    expect(hrefs).toContain('/customer/bookings?status=COMPLETED');
     expect(hrefs).toContain('/customer/addresses');
+    expect(hrefs).toContain('/customer/tracking?bookingId=b1');
   });
 
   it('CustomerLayout hides Switch Portal, applies sticky sidebar, and signs out to /auth/login', async () => {
@@ -556,7 +550,7 @@ describe('Customer Portal Integrated Pages', () => {
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
     await waitFor(() => {
       expect(profileSpy).toHaveBeenCalledTimes(2);
-      expect(screen.getByText(/Welcome back, Demo Customer/i)).toBeTruthy();
+      expect(screen.getByText(/Welcome,\s*Demo Customer/i)).toBeTruthy();
     });
   });
 

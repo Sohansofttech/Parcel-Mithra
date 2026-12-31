@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { TextInput } from '@/components/forms/TextInput';
+import { GoogleMapRoutePicker } from '@/components/maps/GoogleMapRoutePicker';
 import { customerService } from '@/services/api/customerService';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -29,6 +30,7 @@ export function SavedAddressesPage() {
   const { isCustomerPreview } = useAuth();
   const [addresses, setAddresses] = useState([]);
   const [isDemo, setIsDemo] = useState(false);
+  const [isPreview, setIsPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -49,6 +51,7 @@ export function SavedAddressesPage() {
       const res = await customerService.getSavedAddresses();
       setAddresses(res.data || []);
       setIsDemo(res.isDemo);
+      setIsPreview(Boolean(res.isPreview));
     } catch (err) {
       setError(
         err?.response?.data?.message || err.message || 'Unable to load saved addresses.'
@@ -213,7 +216,7 @@ export function SavedAddressesPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {isDemo && <DemoDataBanner endpoint="/api/v1/customers/me/addresses" />}
+      {isDemo && !isPreview && <DemoDataBanner endpoint="/api/v1/customers/me/addresses" />}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -369,6 +372,34 @@ export function SavedAddressesPage() {
               onChange={(e) => setForm({ ...form, longitude: e.target.value })}
               error={fieldErrors.longitude}
               required
+            />
+          </div>
+
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Search or pin location on Google Maps
+            </p>
+            <GoogleMapRoutePicker
+              activePinMode="pickup"
+              pickup={
+                form.latitude !== '' && form.longitude !== ''
+                  ? {
+                      addressLine: form.addressLine,
+                      latitude: Number(form.latitude),
+                      longitude: Number(form.longitude),
+                      googlePlaceId: form.googlePlaceId,
+                    }
+                  : null
+              }
+              onSelectPickup={(loc) => {
+                setForm((prev) => ({
+                  ...prev,
+                  addressLine: loc.addressLine || prev.addressLine,
+                  latitude: loc.latitude != null ? String(loc.latitude) : prev.latitude,
+                  longitude: loc.longitude != null ? String(loc.longitude) : prev.longitude,
+                  googlePlaceId: loc.googlePlaceId || prev.googlePlaceId,
+                }));
+              }}
             />
           </div>
 

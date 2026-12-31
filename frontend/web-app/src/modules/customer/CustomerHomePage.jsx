@@ -1,88 +1,115 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
+  Bell,
   Bike,
-  Building2,
-  Edit3,
-  Mail,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  LifeBuoy,
+  MapPin,
   PackagePlus,
-  Phone,
-  Plus,
-  ShieldCheck,
-  Trash2,
-  Truck,
   User,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { DemoDataBanner } from '@/components/common/DemoDataBanner';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
-import { ShipmentProgress } from '@/modules/customer/components/ShipmentProgress';
-import {
-  ACTIVE_BOOKING_STATUSES,
-  getBookingStatusTone,
-  getStopAddress,
-} from '@/modules/customer/utils/bookingHelpers';
+import { useOptionalCustomerPortal } from '@/modules/customer/context/CustomerPortalContext';
+import { AuthContext } from '@/context/AuthContext';
 import { customerService } from '@/services/api/customerService';
 import { BOOKING_STATUS, ROUTES } from '@/constants/appConstants';
-import { useAuth } from '@/hooks/useAuth';
-import { formatDateTime, formatErrorMessage } from '@/utils/formatters';
+
+const ACTIVE_STATUSES = new Set([
+  BOOKING_STATUS.REQUESTED,
+  BOOKING_STATUS.SEARCHING_DRIVER,
+  BOOKING_STATUS.DRIVER_ASSIGNED,
+  BOOKING_STATUS.DRIVER_ARRIVED_PICKUP,
+  BOOKING_STATUS.LOADING,
+  BOOKING_STATUS.IN_TRANSIT,
+  BOOKING_STATUS.ARRIVED_DROP,
+]);
+
+const CANCELLED_STATUSES = new Set([
+  BOOKING_STATUS.CANCELLED_BY_CUSTOMER,
+  BOOKING_STATUS.CANCELLED_BY_DRIVER,
+  BOOKING_STATUS.CANCELLED_BY_ADMIN,
+  BOOKING_STATUS.EXPIRED,
+]);
+
+function statusTone(status) {
+  if (status === BOOKING_STATUS.COMPLETED) return 'success';
+  if (CANCELLED_STATUSES.has(status)) return 'danger';
+  return 'info';
+}
 
 export function CustomerHomePage() {
-  const { isCustomerPreview } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [addresses, setAddresses] = useState([]);
-  const [bookingsPage, setBookingsPage] = useState({ items: [], totalElements: 0 });
-  const [isDemo, setIsDemo] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-  const [actionError, setActionError] = useState('');
+  const auth = useContext(AuthContext);
+  const isAuthenticated = Boolean(auth?.isAuthenticated);
+  const portal = useOptionalCustomerPortal();
 
-  const loadDashboard = async () => {
-    setLoading(true);
-    setError('');
-    setActionError('');
+  const [standaloneState, setStandaloneState] = useState({
+    profile: null,
+    addresses: [],
+    bookings: [],
+    isProfileDemo: false,
+    loading: !portal,
+    error: '',
+  });
+
+  const loadStandalone = useCallback(async () => {
+    setStandaloneState((prev) => ({ ...prev, loading: true, error: '' }));
     try {
       const [profileRes, addressesRes, bookingsRes] = await Promise.all([
         customerService.getProfile(),
         customerService.getSavedAddresses(),
         customerService.getBookings({ page: 0, size: 20 }),
       ]);
-      setProfile(profileRes.data);
-      setAddresses(addressesRes.data || []);
-      setBookingsPage(bookingsRes.data || { items: [], totalElements: 0 });
-      setIsDemo(Boolean(profileRes.isDemo || addressesRes.isDemo || bookingsRes.isDemo));
+      const bookingItems = Array.isArray(bookingsRes?.data?.items)
+        ? bookingsRes.data.items
+        : Array.isArray(bookingsRes?.data)
+          ? bookingsRes.data
+          : [];
+      setStandaloneState({
+        profile: profileRes?.data || null,
+        addresses: addressesRes?.data || [],
+        bookings: bookingItems,
+        isProfileDemo: Boolean(profileRes?.isDemo),
+        loading: false,
+        error: '',
+      });
     } catch (err) {
-      setError(formatErrorMessage(err));
-    } finally {
-      setLoading(false);
+      const status = err?.response?.status;
+      const msg =
+        status === 401
+          ? 'Your session is not authenticated. Please sign in to load your customer profile.'
+          : status === 403
+            ? 'Access denied. Your account does not have permission to view this customer workspace.'
+            : err?.response?.data?.message || err.message || 'Unable to load customer portal.';
+      setStandaloneState((prev) => ({ ...prev, loading: false, error: msg }));
     }
-  };
-
-  useEffect(() => {
-    loadDashboard();
   }, []);
 
-  const handleConfirmDeleteAddress = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    setActionError('');
-    try {
-      await customerService.deleteAddress(deleteTarget.id);
-      setDeleteTarget(null);
-      await loadDashboard();
-    } catch (err) {
-      setActionError(err?.response?.data?.message || err.message || 'Failed to delete address.');
-      setDeleteTarget(null);
-    } finally {
-      setDeleting(false);
+  useEffect(() => {
+    if (!portal) {
+      loadStandalone();
     }
-  };
+  }, [portal, loadStandalone]);
+
+  const {
+    profile,
+    addresses,
+    bookings,
+    transactions = [],
+    notifications = [],
+    unreadCount = 0,
+    isLocalPreview = false,
+    isProfileDemo,
+    loading,
+    error,
+    refreshAll,
+  } = portal || { ...standaloneState, refreshAll: loadStandalone };
 
   if (loading) {
     return <LoadingState label="Loading customer dashboard…" />;
@@ -93,296 +120,191 @@ export function CustomerHomePage() {
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
         <p className="font-semibold">Could not load customer workspace</p>
         <p className="mt-1">{error}</p>
-        <Button size="sm" variant="outline" onClick={loadDashboard} className="mt-4">
-          Retry
-        </Button>
+        <div className="mt-4 flex flex-wrap gap-2.5">
+          <Button size="sm" variant="outline" onClick={refreshAll}>
+            Retry
+          </Button>
+          {!isAuthenticated && (
+            <Link to={ROUTES.LOGIN}>
+              <Button size="sm">Sign in</Button>
+            </Link>
+          )}
+        </div>
       </div>
     );
   }
 
-  const bookings = Array.isArray(bookingsPage.items) ? bookingsPage.items : [];
-  const totalBookingsCount = bookingsPage.totalElements ?? bookings.length;
-  const activeBookings = bookings.filter((b) => ACTIVE_BOOKING_STATUSES.has(b.status));
-  const deliveredBookingsCount = bookings.filter((b) => b.status === BOOKING_STATUS.COMPLETED).length;
-  const latestActiveBooking = activeBookings[0] || null;
-  const defaultAddress = addresses.find((a) => a.isDefault) || addresses[0];
+  const activeBookings = bookings.filter((b) => ACTIVE_STATUSES.has(b.status));
+  const completedBookings = bookings.filter((b) => b.status === BOOKING_STATUS.COMPLETED);
+  const cancelledBookings = bookings.filter((b) => CANCELLED_STATUSES.has(b.status));
+  const totalPaid = transactions
+    .filter((t) => t.status === 'VERIFIED' || t.status === 'PAID')
+    .reduce((sum, t) => sum + Number(t.amountInr || 0), 0);
 
   return (
     <div className="space-y-6">
-      {isDemo && !isCustomerPreview && <DemoDataBanner endpoint="GET /api/v1/customers/me" />}
+      {isProfileDemo && !isLocalPreview && <DemoDataBanner endpoint="GET /api/v1/customers/me" />}
 
-      {actionError && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {actionError}
+      {/* Welcome & Quick Book Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              Welcome, {profile?.fullName || 'Customer'}
+            </h2>
+            <StatusBadge tone="success">{profile?.accountStatus || 'ACTIVE'}</StatusBadge>
+          </div>
+          <p className="mt-1 text-sm text-slate-500">
+            {profile?.companyName ? `${profile.companyName} · ` : ''}
+            {profile?.defaultCity || 'Bengaluru'} two-wheeler parcel account
+          </p>
         </div>
-      )}
 
-      {/* Welcome Section */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6">
-        <div className="flex items-center gap-2.5">
-          <h2 className="font-display text-xl font-bold text-slate-900">
-            Welcome back, {profile?.fullName || 'Customer'}
-          </h2>
-          <StatusBadge tone="success">{profile?.accountStatus || 'ACTIVE'}</StatusBadge>
+        <div className="flex flex-wrap gap-2.5">
+          <Link to={ROUTES.CUSTOMER_PROFILE}>
+            <Button variant="outline" size="sm">
+              <User className="h-4 w-4" />
+              Profile
+            </Button>
+          </Link>
+          <Link to={ROUTES.CUSTOMER_ADDRESSES}>
+            <Button variant="outline" size="sm">
+              <MapPin className="h-4 w-4" />
+              Addresses
+            </Button>
+          </Link>
+          <Link to={ROUTES.CUSTOMER_BOOK}>
+            <Button size="sm">
+              <PackagePlus className="h-4 w-4" />
+              Book Two-Wheeler
+            </Button>
+          </Link>
         </div>
-        <p className="mt-1 text-sm text-slate-500">
-          Manage your two-wheeler parcel deliveries, track active shipments, and keep pickup locations ready in{' '}
-          {profile?.defaultCity || 'Bengaluru'}.
-        </p>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Link
-          to="/customer/bookings"
-          className="block cursor-pointer rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-        >
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total Bookings</p>
-          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-            {totalBookingsCount}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {totalBookingsCount === 0 ? 'No bookings yet' : 'All recorded two-wheeler orders'}
-          </p>
-        </Link>
-
-        <Link
-          to="/customer/bookings?status=ACTIVE"
-          className="block cursor-pointer rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-        >
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Active Shipments</p>
+      {/* Dynamic KPI Strip */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Link to={ROUTES.CUSTOMER_BOOKINGS} className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Active Bookings</p>
+            <Clock className="h-4 w-4 text-brand-600" />
+          </div>
           <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
             {activeBookings.length}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {latestActiveBooking
-              ? `Latest: ${latestActiveBooking.bookingNumber || latestActiveBooking.bookingId}`
-              : 'No active deliveries right now'}
-          </p>
+          <p className="mt-1 text-xs text-slate-500">Live two-wheeler deliveries</p>
         </Link>
 
-        <Link
-          to="/customer/bookings?status=COMPLETED"
-          className="block cursor-pointer rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-        >
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Delivered Shipments</p>
+        <Link to={ROUTES.CUSTOMER_BOOKINGS} className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Completed Deliveries</p>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          </div>
           <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-            {deliveredBookingsCount}
+            {completedBookings.length}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {totalBookingsCount > bookings.length
-              ? `From latest ${bookings.length} bookings`
-              : 'Completed deliveries'}
-          </p>
+          <p className="mt-1 text-xs text-slate-500">Successfully delivered</p>
         </Link>
 
-        <Link
-          to={ROUTES.CUSTOMER_ADDRESSES}
-          className="block cursor-pointer rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-        >
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Saved Locations</p>
+        <Link to={ROUTES.CUSTOMER_BOOKINGS} className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cancelled Bookings</p>
+            <XCircle className="h-4 w-4 text-rose-500" />
+          </div>
           <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
-            {addresses.length}
+            {cancelledBookings.length}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {defaultAddress ? `Default: ${defaultAddress.label}` : 'Add a pickup or drop location'}
+          <p className="mt-1 text-xs text-slate-500">Cancelled or expired</p>
+        </Link>
+
+        <Link to={ROUTES.CUSTOMER_PAYMENTS} className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-brand-300">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Payment Summary</p>
+            <CreditCard className="h-4 w-4 text-brand-600" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-slate-900 tabular-nums">
+            INR {totalPaid.toFixed(2)}
           </p>
+          <p className="mt-1 text-xs text-slate-500">{transactions.length} recorded transactions</p>
         </Link>
       </div>
 
-      {/* Active Shipment Progress */}
-      {latestActiveBooking && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-base font-bold text-slate-900">
-                Active Shipment Progress — {latestActiveBooking.bookingNumber || latestActiveBooking.bookingId}
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {getStopAddress(latestActiveBooking.stops, 'PICKUP')} →{' '}
-                {getStopAddress(latestActiveBooking.stops, 'DROP')}
-              </p>
-            </div>
-            <Link to="/customer/tracking" className="text-xs font-semibold text-brand-600 hover:underline">
-              Track Shipment →
-            </Link>
-          </div>
-          <ShipmentProgress status={latestActiveBooking.status} />
-        </section>
-      )}
-
-      {/* Recent Bookings */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold text-slate-900">Recent Bookings</h3>
-          <Link to="/customer/bookings" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline">
-            View All Bookings <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-
-        {bookings.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              icon={Bike}
-              title="No bookings yet"
-              description="Book a two-wheeler delivery to track pickup, transit, and completion here."
-              action={
-                <Link to="/customer/book">
-                  <Button size="sm">
-                    <PackagePlus className="h-4 w-4" />
-                    Book a Two-Wheeler
-                  </Button>
-                </Link>
-              }
-            />
-          </div>
-        ) : (
-          <div className="mt-4 divide-y divide-slate-100">
-            {bookings.slice(0, 5).map((booking) => {
-              const id = booking.bookingNumber || booking.bookingId;
-              return (
-                <article key={booking.bookingId || id} className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-slate-900">{id}</span>
-                      <StatusBadge tone={getBookingStatusTone(booking.status)}>
-                        {booking.status}
-                      </StatusBadge>
-                    </div>
-                    <p className="truncate text-xs text-slate-600">
-                      <span className="font-medium text-slate-800">Pickup:</span>{' '}
-                      {getStopAddress(booking.stops, 'PICKUP')} ·{' '}
-                      <span className="font-medium text-slate-800">Drop:</span>{' '}
-                      {getStopAddress(booking.stops, 'DROP')}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Booked: {formatDateTime(booking.createdAt)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap gap-2">
-                    <Link to="/customer/bookings">
-                      <Button variant="outline" size="sm">
-                        View Details
-                      </Button>
-                    </Link>
-                    <Link to="/customer/tracking">
-                      <Button size="sm">
-                        Track Shipment
-                      </Button>
-                    </Link>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Account Snapshot & Saved Addresses */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+      {/* Recent Bookings & Notifications */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-slate-900">Account Snapshot</h3>
-            <Link to={ROUTES.CUSTOMER_PROFILE} className="text-xs font-semibold text-brand-600 hover:underline">
-              Edit profile →
+            <h3 className="font-display text-base font-bold text-slate-900">Recent Booking Activity</h3>
+            <Link to={ROUTES.CUSTOMER_BOOKINGS} className="text-xs font-semibold text-brand-600 hover:underline">
+              View all →
             </Link>
           </div>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="flex items-center gap-2 text-slate-500">
-                <User className="h-4 w-4" /> Customer Name
-              </dt>
-              <dd className="font-medium text-slate-900">{profile?.fullName || 'Customer'}</dd>
+          {bookings.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-6 text-center">
+              <Bike className="mx-auto h-7 w-7 text-slate-400" />
+              <p className="mt-2 text-sm font-medium text-slate-700">No bookings yet</p>
+              <Link to={ROUTES.CUSTOMER_BOOK} className="mt-3 inline-block">
+                <Button size="sm">Book your first two-wheeler</Button>
+              </Link>
             </div>
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="flex items-center gap-2 text-slate-500">
-                <Building2 className="h-4 w-4" /> Company
-              </dt>
-              <dd className="font-medium text-slate-900">{profile?.companyName || 'Individual Account'}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="flex items-center gap-2 text-slate-500">
-                <Phone className="h-4 w-4" /> Mobile Number
-              </dt>
-              <dd className="font-medium text-slate-900">{profile?.phone || 'Not provided'}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="flex items-center gap-2 text-slate-500">
-                <Mail className="h-4 w-4" /> Email
-              </dt>
-              <dd className="truncate font-medium text-slate-900">{profile?.email || 'Not provided'}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="flex items-center gap-2 text-slate-500">
-                <Truck className="h-4 w-4" /> Default City
-              </dt>
-              <dd className="font-medium text-slate-900">{profile?.defaultCity || 'Bengaluru'}</dd>
-            </div>
-            {profile?.gstNumber && (
-              <div className="flex items-center justify-between gap-4">
-                <dt className="flex items-center gap-2 text-slate-500">
-                  <ShieldCheck className="h-4 w-4" /> GSTIN
-                </dt>
-                <dd className="font-mono text-xs font-semibold text-slate-900">{profile.gstNumber}</dd>
-              </div>
-            )}
-          </dl>
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold text-slate-900">Saved Addresses</h3>
-            <Link to={ROUTES.CUSTOMER_ADDRESSES}>
-              <Button variant="outline" size="sm">
-                <Plus className="h-3.5 w-3.5" />
-                Add New Address
-              </Button>
-            </Link>
-          </div>
-          {addresses.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-500">
-              No saved addresses yet. Add your frequent Bengaluru pickup or drop points.
-            </p>
           ) : (
             <ul className="mt-4 space-y-3">
-              {addresses.slice(0, 3).map((addr) => (
-                <li key={addr.id} className="rounded-lg border border-slate-200 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900">{addr.label}</span>
-                        {addr.isDefault && <StatusBadge tone="info">Default</StatusBadge>}
+              {bookings.slice(0, 4).map((b) => {
+                const pickup = b.stops?.find((s) => s.stopType === 'PICKUP') || b.stops?.[0];
+                const drop = b.stops?.find((s) => s.stopType === 'DROP') || b.stops?.[1];
+                return (
+                  <li key={b.bookingId} className="rounded-xl border border-slate-200 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-slate-900">{b.bookingNumber}</span>
+                        <StatusBadge tone={statusTone(b.status)}>{b.status}</StatusBadge>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">
-                        {addr.addressLine}, {addr.city}
-                        {addr.postalCode ? ` - ${addr.postalCode}` : ''}
-                      </p>
+                      <span className="text-sm font-bold text-slate-900">
+                        INR {Number(b.quotedAmountInr || 0).toFixed(2)}
+                      </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Link to={ROUTES.CUSTOMER_ADDRESSES}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={isCustomerPreview}
-                          title={isCustomerPreview ? 'Disabled in Development Preview Mode' : 'Edit address'}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          <span className="sr-only">Edit</span>
-                        </Button>
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDeleteTarget(addr)}
-                        disabled={isCustomerPreview}
-                        title={isCustomerPreview ? 'Disabled in Development Preview Mode' : 'Delete address'}
-                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    <p className="mt-2 text-xs text-slate-600">
+                      <strong>From:</strong> {pickup?.addressLine || 'Pickup'} → <strong>To:</strong>{' '}
+                      {drop?.addressLine || 'Drop'}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>
+                        {b.vehicleCategory} · {b.estimatedDistanceKm} km · {b.estimatedDurationMin} min
+                      </span>
+                      <Link
+                        to={`${ROUTES.CUSTOMER_TRACKING}?bookingId=${b.bookingId}`}
+                        className="font-semibold text-brand-600 hover:underline"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span className="sr-only">Delete</span>
-                      </Button>
+                        Track booking →
+                      </Link>
                     </div>
-                  </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
+              <Bell className="h-4 w-4 text-brand-600" />
+              Notifications
+              {unreadCount > 0 && <StatusBadge tone="info">{unreadCount} new</StatusBadge>}
+            </h3>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="mt-4 text-xs text-slate-500">No notifications yet.</p>
+          ) : (
+            <ul className="mt-4 space-y-2.5">
+              {notifications.slice(0, 4).map((n) => (
+                <li
+                  key={n.id}
+                  className={`rounded-lg border p-3 ${
+                    n.read ? 'border-slate-200 bg-white' : 'border-brand-200 bg-brand-50/40'
+                  }`}
+                >
+                  <p className="text-xs font-semibold text-slate-900">{n.title}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">{n.description}</p>
                 </li>
               ))}
             </ul>
@@ -390,19 +312,61 @@ export function CustomerHomePage() {
         </section>
       </div>
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete saved address?"
-        description={
-          deleteTarget
-            ? `Are you sure you want to remove "${deleteTarget.label}"? This action cannot be undone.`
-            : ''
-        }
-        confirmLabel="Delete Address"
-        loading={deleting}
-        onConfirm={handleConfirmDeleteAddress}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {/* Saved Addresses & Customer Support */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-base font-bold text-slate-900">Saved Pickup &amp; Drop Addresses</h3>
+            <Link to={ROUTES.CUSTOMER_ADDRESSES} className="text-xs font-semibold text-brand-600 hover:underline">
+              Manage all →
+            </Link>
+          </div>
+          {addresses.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">
+              No saved addresses yet. Add frequent Bengaluru pickup or drop points.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {addresses.slice(0, 3).map((addr) => (
+                <li key={addr.id} className="rounded-lg border border-slate-200 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">{addr.label}</span>
+                    {addr.isDefault && <StatusBadge tone="info">Default</StatusBadge>}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {addr.addressLine}, {addr.city} - {addr.postalCode || addr.pincode}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <LifeBuoy className="h-5 w-5 text-brand-600" />
+              <h3 className="font-display text-base font-bold text-slate-900">Customer Support</h3>
+            </div>
+            <p className="mt-2 text-sm text-slate-600">
+              Need help with an active delivery, fare breakdown, or Razorpay payment receipt? Access FAQs or report an
+              issue directly from the Support Centre.
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <Link to={ROUTES.CUSTOMER_SUPPORT}>
+              <Button variant="outline" size="sm">
+                Open Help &amp; Support
+              </Button>
+            </Link>
+            <Link to={ROUTES.CUSTOMER_PAYMENTS}>
+              <Button variant="outline" size="sm">
+                View Receipts
+              </Button>
+            </Link>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
