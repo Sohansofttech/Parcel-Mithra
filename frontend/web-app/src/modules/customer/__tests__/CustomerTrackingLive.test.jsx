@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { BOOKING_STATUS, ROLES } from '@/constants/appConstants';
 import { AuthContext } from '@/context/AuthContext';
@@ -125,6 +126,18 @@ describe('Stage D4 — Customer Live Tracking Integration', () => {
     expect(result.isDemo).toBe(false);
   });
 
+  it('requests a customer-owned delivery completion OTP from the backend', async () => {
+    await expect(customerService.requestDeliveryOtp('')).rejects.toThrow(/Booking ID is required/i);
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { success: true, data: { bookingId: 'bk-live-1', otp: '123456', channel: 'IN_APP' } },
+    });
+
+    const result = await customerService.requestDeliveryOtp('bk-live-1');
+
+    expect(postSpy).toHaveBeenCalledWith('/customers/bookings/bk-live-1/delivery-otp');
+    expect(result.data).toEqual({ bookingId: 'bk-live-1', otp: '123456', channel: 'IN_APP' });
+  });
+
   it('renders driver/vehicle summary, PICKUP/WAYPOINT/DROP stops, tracking timeline, and GPS coordinates', async () => {
     vi.spyOn(customerService, 'getBookings').mockResolvedValue({
       data: { items: [baseBookingListItem], totalElements: 1, totalPages: 1 },
@@ -132,6 +145,9 @@ describe('Stage D4 — Customer Live Tracking Integration', () => {
     vi.spyOn(customerService, 'getBookingTracking').mockResolvedValue({
       data: fullTrackingPayload,
       isDemo: false,
+    });
+    const requestOtp = vi.spyOn(customerService, 'requestDeliveryOtp').mockResolvedValue({
+      data: { bookingId: 'bk-live-1', otp: '123456', expiresAt: '2026-12-29T09:30:00Z', channel: 'IN_APP' },
     });
 
     render(
@@ -143,6 +159,9 @@ describe('Stage D4 — Customer Live Tracking Integration', () => {
     );
 
     expect(await screen.findByText('PM-TRACK-101')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Generate Delivery OTP/i }));
+    expect(requestOtp).toHaveBeenCalledWith('bk-live-1');
+    expect(await screen.findByText('123456')).toBeInTheDocument();
     expect(screen.getByText('Kiran Kumar')).toBeInTheDocument();
     expect(screen.getByText(/Honda Activa 6G · KA01AB1234/)).toBeInTheDocument();
     expect(screen.getByText('4.8')).toBeInTheDocument();

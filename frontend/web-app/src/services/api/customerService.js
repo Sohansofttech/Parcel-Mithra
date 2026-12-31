@@ -279,6 +279,15 @@ export const customerService = {
     return { data: data?.data ?? data, isDemo: false };
   },
 
+  async requestDeliveryOtp(bookingId) {
+    assertWritableInPreview();
+    if (!bookingId) {
+      throw new Error('Booking ID is required to request a delivery OTP.');
+    }
+    const { data } = await apiClient.post(`/customers/bookings/${bookingId}/delivery-otp`);
+    return { data: data?.data ?? data, isDemo: false };
+  },
+
   async cancelBooking(id, reason) {
     assertWritableInPreview();
     const { data } = await apiClient.post(`/customers/bookings/${id}/cancel`, {
