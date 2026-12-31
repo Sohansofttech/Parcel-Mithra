@@ -396,13 +396,13 @@ export function CustomerTrackingPage() {
             </div>
           )}
 
-          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
+          <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
                   {tracking?.bookingNumber || selectedBooking.bookingNumber || selectedBooking.bookingId}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-500">
                   Booked {formatDateTime(selectedBooking.createdAt)} ·{' '}
                   {tracking?.vehicleCategory || selectedBooking.vehicleCategory}
                   {tracking?.estimatedDistanceKm != null && (
@@ -460,24 +460,24 @@ export function CustomerTrackingPage() {
             )}
 
             {driverInfo && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-100 text-brand-700">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
                       <UserCheck className="h-5 w-5" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="font-display text-sm font-bold text-slate-900">
                         {driverInfo.driverName || 'Assigned Driver'}
                       </p>
                       {driverPhone && (
                         <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-700">
-                          <Phone className="h-3.5 w-3.5 text-slate-400" />
+                          <Phone className="h-3.5 w-3.5 text-brand-600" />
                           <span>{driverPhone}</span>
                         </p>
                       )}
-                      <p className="flex items-center gap-1.5 text-xs text-slate-600">
-                        <Bike className="h-3.5 w-3.5 text-slate-400" />
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
+                        <Bike className="h-3.5 w-3.5 text-brand-600" />
                         <span>
                           {[driverInfo.vehicleMake, driverInfo.vehicleModel]
                             .filter(Boolean)
@@ -490,7 +490,7 @@ export function CustomerTrackingPage() {
                     </div>
                   </div>
                   {driverInfo.ratingAvg != null && (
-                    <div className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                    <div className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                       <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                       <span>{Number(driverInfo.ratingAvg).toFixed(1)}</span>
                     </div>
@@ -555,7 +555,7 @@ export function CustomerTrackingPage() {
               {displayStops.map((stop, index) => (
                 <div
                   key={stop.stopId || `${stop.stopType}-${index}`}
-                  className="rounded-lg border border-slate-200 p-4"
+                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-4"
                 >
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white">
@@ -565,7 +565,7 @@ export function CustomerTrackingPage() {
                       {formatStopTypeLabel(stop.stopType, index)}
                     </p>
                   </div>
-                  <p className="mt-1 font-medium text-slate-900">{stop.addressLine || '—'}</p>
+                  <p className="mt-1.5 font-medium text-slate-900">{stop.addressLine || '—'}</p>
                   {stop.landmark && (
                     <p className="mt-0.5 text-xs text-slate-500">Landmark: {stop.landmark}</p>
                   )}
@@ -582,7 +582,7 @@ export function CustomerTrackingPage() {
           </section>
 
           {isCompletedTrip && (
-            <section className="space-y-5 rounded-xl border border-emerald-200 bg-white p-6">
+            <section className="space-y-5 rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600" />

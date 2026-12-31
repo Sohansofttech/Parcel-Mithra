@@ -152,10 +152,10 @@ export function CustomerProfilePage() {
       )}
 
       {profile && (
-        <div className="rounded-xl border border-slate-200 bg-white p-6">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="flex items-center gap-3.5">
-              <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
                 <User className="h-6 w-6" />
               </div>
               <div>
@@ -252,7 +252,7 @@ export function CustomerProfilePage() {
               </div>
             </form>
           ) : (
-            <dl className="mt-6 grid gap-5 sm:grid-cols-2">
+            <dl className="mt-6 grid gap-4 sm:grid-cols-2">
               {[
                 { label: 'Phone Number', value: profile.phone || '—' },
                 { label: 'Customer Type', value: profile.customerType || 'INDIVIDUAL' },
@@ -261,7 +261,10 @@ export function CustomerProfilePage() {
                 { label: 'GSTIN', value: profile.gstNumber || 'Not configured' },
                 { label: 'Billing Address', value: profile.billingAddress || 'Not provided', full: true },
               ].map((item) => (
-                <div key={item.label} className={item.full ? 'sm:col-span-2' : ''}>
+                <div
+                  key={item.label}
+                  className={`rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 ${item.full ? 'sm:col-span-2' : ''}`}
+                >
                   <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{item.label}</dt>
                   <dd className="mt-1 text-sm font-medium text-slate-900">{item.value}</dd>
                 </div>

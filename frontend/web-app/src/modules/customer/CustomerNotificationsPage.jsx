@@ -145,8 +145,8 @@ export function CustomerNotificationsPage() {
           {items.map((item) => (
             <article
               key={item.id}
-              className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-start sm:justify-between ${
-                item.read ? 'border-slate-200 bg-white' : 'border-brand-200 bg-blue-50/40'
+              className={`flex flex-col gap-3 rounded-2xl border p-4 shadow-sm transition sm:flex-row sm:items-start sm:justify-between ${
+                item.read ? 'border-slate-200 bg-white' : 'border-brand-200 bg-blue-50/50'
               }`}
             >
               <div className="min-w-0 space-y-1">
