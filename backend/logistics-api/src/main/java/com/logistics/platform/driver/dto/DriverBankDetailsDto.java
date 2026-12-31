@@ -9,6 +9,8 @@ public record DriverBankDetailsDto(
         String accountNumberMasked,
         String ifscCode,
         String upiId,
-        String verificationStatus
+        String verificationStatus,
+        String rejectionReason,
+        java.time.Instant reviewedAt
 ) {
 }

@@ -135,6 +135,7 @@ describe('Driver Portal Guide Enhancements (Bank, Tracking Notice, COD/Payouts, 
       ],
       isSampleData: false,
     });
+    vi.spyOn(driverEarningsService, 'getCodOverview').mockResolvedValue({ data: { summary: {}, collections: [], settlements: [] }, isSampleData: false });
     vi.spyOn(driverJobService, 'getActiveTrip').mockResolvedValue({
       data: null,
       isSampleData: false,

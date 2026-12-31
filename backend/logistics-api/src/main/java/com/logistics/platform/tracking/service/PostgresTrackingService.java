@@ -224,6 +224,24 @@ public class PostgresTrackingService implements TrackingService {
                 this::mapBookingTripRow,
                 bookingId
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "trip:status:" + bookingId + ":" + nextStatus.name(),
+                        "TRIP_STATUS_CHANGED",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        nextStatus == BookingStatus.CANCELLED_BY_DRIVER ? "WARNING" : "INFO",
+                        authenticatedUserId,
+                        "DRIVER",
+                        bookingId,
+                        "BOOKING",
+                        bookingId,
+                        "Trip " + nextStatus.name().replace('_', ' ') + " — " + updated.bookingNumber(),
+                        eventDescription,
+                        "/super-admin/live-tracking",
+                        java.util.Map.of("bookingNumber", updated.bookingNumber(), "status", nextStatus.name())
+                )
+        );
         return toActiveTripResponse(updated, updated.status());
     }
 

@@ -222,6 +222,23 @@ public class PostgresBookingService implements BookingService {
                 "Booking Created — " + bookingNumber,
                 "Your two-wheeler delivery booking " + bookingNumber + " has been created. We are finding the nearest verified partner."
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "booking:created:" + header.id(),
+                        "BOOKING_CREATED",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        authenticatedUserId,
+                        "CUSTOMER",
+                        header.id(),
+                        "BOOKING",
+                        header.id(),
+                        "New Booking — " + bookingNumber,
+                        "Customer placed a " + quote.vehicleCategory() + " booking (" + bookingNumber + ") worth INR " + quote.estimatedTotalInr() + ".",
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", bookingNumber, "category", quote.vehicleCategory())
+                )
+        );
 
         if (dispatchService != null) {
             try {
@@ -401,10 +418,23 @@ public class PostgresBookingService implements BookingService {
                 "Booking Cancelled",
                 "Your booking has been cancelled." + (cleanReason != null ? " Reason: " + cleanReason : "")
         );
-        CustomerNotificationService.notifySuperAdmins(
-                jdbc, bookingId, "BOOKING",
-                "Customer Cancelled Booking",
-                "Booking " + bookingId + " was cancelled by the customer." + (cleanReason != null ? " Reason: " + cleanReason : "")
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "booking:cancelled:customer:" + bookingId,
+                        "BOOKING_CANCELLED_BY_CUSTOMER",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        "WARNING",
+                        authenticatedUserId,
+                        "CUSTOMER",
+                        bookingId,
+                        "BOOKING",
+                        bookingId,
+                        "Customer Cancelled Booking",
+                        "Booking " + bookingId + " was cancelled by the customer." + (cleanReason != null ? " Reason: " + cleanReason : ""),
+                        "/super-admin/bookings",
+                        cleanReason != null ? Map.of("reason", cleanReason) : Map.of()
+                )
         );
 
         return getCustomerBooking(bookingId, authenticatedUserId);

@@ -91,6 +91,23 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                     "A vehicle with registration number " + input.registrationNumber() + " is already registered."
             );
         }
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "vehicle:registered:" + vehicleId,
+                        "VEHICLE_REGISTERED",
+                        com.logistics.platform.events.AdminEventCategory.VEHICLES,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "VEHICLE",
+                        vehicleId,
+                        "New Vehicle Registered — " + input.registrationNumber(),
+                        "Driver " + driverId + " registered " + input.make() + " " + input.model() + " (" + input.registrationNumber() + ") for compliance review.",
+                        "/super-admin/vehicles",
+                        java.util.Map.of("vehicleId", vehicleId.toString(), "registrationNumber", input.registrationNumber())
+                )
+        );
 
         return loadVehicleById(vehicleId);
     }
@@ -136,7 +153,11 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                             "category_id = ?, registration_number = ?, make = ?, model = ?, " +
                             "payload_capacity_kg = ?, length_ft = ?, width_ft = ?, height_ft = ?, " +
                             "insurance_policy_number = ?, insurance_expiry_date = ?, " +
-                            "compliance_status = ?::public.kyc_status, is_active = ? " +
+                            "compliance_status = ?::public.kyc_status, " +
+                            "compliance_reviewed_at = CASE WHEN ? THEN NULL ELSE compliance_reviewed_at END, " +
+                            "compliance_reviewed_by = CASE WHEN ? THEN NULL ELSE compliance_reviewed_by END, " +
+                            "compliance_rejection_reason = CASE WHEN ? THEN NULL ELSE compliance_rejection_reason END, " +
+                            "is_available = CASE WHEN ? THEN FALSE ELSE is_available END, is_active = ? " +
                             "WHERE id = ? AND driver_id = ?",
                     categoryId,
                     input.registrationNumber(),
@@ -149,6 +170,10 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                     input.insurancePolicyNumber(),
                     Date.valueOf(input.insuranceExpiryDate()),
                     nextComplianceStatus,
+                    registrationChanged,
+                    registrationChanged,
+                    registrationChanged,
+                    registrationChanged,
                     input.isActive(),
                     vehicleId,
                     driverId
@@ -160,6 +185,23 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                     "A vehicle with registration number " + input.registrationNumber() + " is already registered."
             );
         }
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "vehicle:updated:" + vehicleId + ":" + System.currentTimeMillis(),
+                        "VEHICLE_UPDATED",
+                        com.logistics.platform.events.AdminEventCategory.VEHICLES,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "VEHICLE",
+                        vehicleId,
+                        "Vehicle Updated — " + input.registrationNumber(),
+                        "Driver " + driverId + " updated vehicle " + input.registrationNumber() + (registrationChanged ? " (re-queued for compliance review)." : "."),
+                        "/super-admin/vehicles",
+                        java.util.Map.of("vehicleId", vehicleId.toString(), "registrationChanged", registrationChanged)
+                )
+        );
 
         return loadVehicleById(vehicleId);
     }
@@ -301,6 +343,7 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                 "v.insurance_policy_number, " +
                 "v.insurance_expiry_date, " +
                 "v.compliance_status::TEXT AS verification_status, " +
+                "v.compliance_rejection_reason, " +
                 "v.is_active " +
                 "FROM public.vehicles v " +
                 "JOIN public.vehicle_categories vc ON vc.id = v.category_id " +
@@ -327,6 +370,7 @@ public class PostgresTwoWheelerVehicleService implements TwoWheelerVehicleServic
                 rs.getString("insurance_policy_number"),
                 insuranceExpiry != null ? insuranceExpiry.toLocalDate() : null,
                 rs.getString("verification_status"),
+                rs.getString("compliance_rejection_reason"),
                 Boolean.TRUE.equals(isActive)
         );
     }

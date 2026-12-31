@@ -175,6 +175,24 @@ public class PaymentService {
             );
             createNotification(userId, (UUID) payment.get("booking_id"), "PAYMENT", "Payment Verification Failed",
                     "Payment verification failed for booking " + payment.get("booking_number") + ". Please retry payment.");
+            com.logistics.platform.events.OperationalEventService.emit(
+                    jdbc,
+                    new com.logistics.platform.events.OperationalEventRequest(
+                            "payment:verify_failed:" + payment.get("id") + ":" + paymentId,
+                            "PAYMENT_VERIFICATION_FAILED",
+                            com.logistics.platform.events.AdminEventCategory.PAYMENTS,
+                            "WARNING",
+                            userId,
+                            "CUSTOMER",
+                            (UUID) payment.get("booking_id"),
+                            "PAYMENT",
+                            (UUID) payment.get("id"),
+                            "Payment Verification Failed — " + payment.get("booking_number"),
+                            "Invalid Razorpay signature for booking " + payment.get("booking_number") + ".",
+                            "/super-admin/payments",
+                            Map.of("bookingNumber", String.valueOf(payment.get("booking_number")))
+                    )
+            );
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAYMENT_SIGNATURE",
                     "Payment signature verification failed.");
         }
@@ -201,6 +219,23 @@ public class PaymentService {
 
         createNotification(userId, bookingId, "PAYMENT", "Payment Confirmed",
                 "Payment verified for booking " + payment.get("booking_number") + ". Looking for a nearby delivery partner.");
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "payment:captured:" + payment.get("id"),
+                        "PAYMENT_CAPTURED",
+                        com.logistics.platform.events.AdminEventCategory.PAYMENTS,
+                        userId,
+                        "CUSTOMER",
+                        bookingId,
+                        "PAYMENT",
+                        (UUID) payment.get("id"),
+                        "Payment Captured — " + payment.get("booking_number"),
+                        "Verified payment received for booking " + payment.get("booking_number") + ".",
+                        "/super-admin/payments",
+                        Map.of("bookingNumber", String.valueOf(payment.get("booking_number")))
+                )
+        );
 
         if (dispatchService != null) {
             try {
@@ -275,6 +310,24 @@ public class PaymentService {
                                 "UPDATE public.payment_webhook_events SET error_message = ? WHERE external_event_id = ?",
                                 "Amount or currency mismatch", eventId
                         );
+                        com.logistics.platform.events.OperationalEventService.emit(
+                                jdbc,
+                                new com.logistics.platform.events.OperationalEventRequest(
+                                        "payment:mismatch:" + eventId,
+                                        "PAYMENT_AMOUNT_MISMATCH",
+                                        com.logistics.platform.events.AdminEventCategory.SYSTEM_ALERTS,
+                                        "CRITICAL",
+                                        null,
+                                        "SYSTEM",
+                                        (UUID) pay.get("booking_id"),
+                                        "PAYMENT",
+                                        (UUID) pay.get("id"),
+                                        "Payment Amount Mismatch — " + pay.get("booking_number"),
+                                        "Razorpay webhook amount/currency mismatch detected for order " + orderId + ".",
+                                        "/super-admin/payments",
+                                        Map.of("orderId", orderId)
+                                )
+                        );
                     } else if (!"CAPTURED".equals(String.valueOf(pay.get("status")))) {
                         UUID bookingId = (UUID) pay.get("booking_id");
                         UUID ownerUserId = (UUID) pay.get("owner_user_id");
@@ -298,6 +351,23 @@ public class PaymentService {
                         }
                         createNotification(ownerUserId, bookingId, "PAYMENT", "Payment Confirmed",
                                 "Payment received for booking " + pay.get("booking_number") + ". Looking for a nearby delivery partner.");
+                        com.logistics.platform.events.OperationalEventService.emit(
+                                jdbc,
+                                com.logistics.platform.events.OperationalEventRequest.info(
+                                        "payment:captured:" + pay.get("id"),
+                                        "PAYMENT_CAPTURED",
+                                        com.logistics.platform.events.AdminEventCategory.PAYMENTS,
+                                        ownerUserId,
+                                        "SYSTEM",
+                                        bookingId,
+                                        "PAYMENT",
+                                        (UUID) pay.get("id"),
+                                        "Payment Captured — " + pay.get("booking_number"),
+                                        "Webhook confirmed payment for booking " + pay.get("booking_number") + ".",
+                                        "/super-admin/payments",
+                                        Map.of("bookingNumber", String.valueOf(pay.get("booking_number")))
+                                )
+                        );
                         if (dispatchService != null) {
                             try {
                                 dispatchService.dispatchBooking(bookingId, null);
@@ -326,6 +396,24 @@ public class PaymentService {
                     Map<String, Object> f = failedRows.getFirst();
                     createNotification((UUID) f.get("owner_user_id"), (UUID) f.get("booking_id"), "PAYMENT",
                             "Payment Failed", "Payment failed for booking " + f.get("booking_number") + ": " + errorDesc);
+                    com.logistics.platform.events.OperationalEventService.emit(
+                            jdbc,
+                            new com.logistics.platform.events.OperationalEventRequest(
+                                    "payment:failed:" + eventId,
+                                    "PAYMENT_FAILED",
+                                    com.logistics.platform.events.AdminEventCategory.PAYMENTS,
+                                    "WARNING",
+                                    (UUID) f.get("owner_user_id"),
+                                    "SYSTEM",
+                                    (UUID) f.get("booking_id"),
+                                    "PAYMENT",
+                                    null,
+                                    "Payment Failed — " + f.get("booking_number"),
+                                    "Payment failed for booking " + f.get("booking_number") + ": " + errorDesc,
+                                    "/super-admin/payments",
+                                    Map.of("orderId", orderId)
+                            )
+                    );
                 }
             }
         }
@@ -413,6 +501,23 @@ public class PaymentService {
                 "INSERT INTO public.admin_audit_logs (admin_user_id, action, resource_type, resource_id, reason) " +
                 "VALUES (?, 'PAYMENT_REFUND', 'PAYMENT', ?, ?)",
                 adminUserId, paymentId, reason
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "payment:refund:" + refund.refundId(),
+                        "PAYMENT_REFUNDED",
+                        com.logistics.platform.events.AdminEventCategory.PAYMENTS,
+                        adminUserId,
+                        "SUPER_ADMIN",
+                        null,
+                        "PAYMENT",
+                        paymentId,
+                        "Payment Refunded — INR " + refundAmount,
+                        "Refund (" + nextStatus + ") processed for payment " + paymentId + ". Reason: " + reason,
+                        "/super-admin/payments",
+                        Map.of("amountInr", refundAmount.toPlainString(), "status", nextStatus)
+                )
         );
     }
 

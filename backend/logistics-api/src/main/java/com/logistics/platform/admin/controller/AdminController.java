@@ -1,7 +1,9 @@
 package com.logistics.platform.admin.controller;
 
 import com.logistics.platform.admin.dto.AdminDashboardDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminMarkAllReadDto;
 import com.logistics.platform.admin.dto.AdminDtos.AdminNotificationDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminUnreadCountDto;
 import com.logistics.platform.admin.dto.AdminDtos.AuditLogDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingDetailDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingSummaryDto;
@@ -25,13 +27,17 @@ import com.logistics.platform.common.constants.ApiConstants;
 import com.logistics.platform.common.constants.TwoWheelerCategory;
 import com.logistics.platform.common.response.ApiResponse;
 import com.logistics.platform.common.response.PageResponse;
+import com.logistics.platform.events.AdminRealtimeHub;
 import com.logistics.platform.security.CurrentUserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -54,10 +60,16 @@ public class AdminController {
 
     private final AdminQueryService adminService;
     private final CurrentUserService currentUserService;
+    private final AdminRealtimeHub realtimeHub;
 
-    public AdminController(AdminQueryService adminService, CurrentUserService currentUserService) {
+    public AdminController(
+            AdminQueryService adminService,
+            CurrentUserService currentUserService,
+            ObjectProvider<AdminRealtimeHub> realtimeHubProvider
+    ) {
         this.adminService = adminService;
         this.currentUserService = currentUserService;
+        this.realtimeHub = realtimeHubProvider.getIfAvailable();
     }
 
     @GetMapping("/dashboard")
@@ -144,13 +156,16 @@ public class AdminController {
     }
 
     @GetMapping("/kyc")
-    @Operation(summary = "List driver KYC documents queue")
+    @Operation(summary = "List all submitted driver KYC and vehicle compliance documents")
     public ResponseEntity<ApiResponse<PageResponse<DriverDocumentDto>>> listKycQueue(
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String documentType,
+            @RequestParam(defaultValue = "true") boolean includeVehicleDocs,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return ok(adminService.listKycQueue(status, page, size), "KYC queue retrieved");
+        return ok(adminService.listKycQueue(status, search, documentType, includeVehicleDocs, page, size), "KYC queue retrieved");
     }
 
     @PostMapping("/kyc/{id}/approve")
@@ -208,13 +223,36 @@ public class AdminController {
     @Operation(summary = "List notifications for the authenticated Super Admin")
     public ResponseEntity<ApiResponse<PageResponse<AdminNotificationDto>>> listNotifications(
             @RequestParam(defaultValue = "false") boolean unreadOnly,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         return ok(
-                adminService.listNotifications(currentUserService.requireUserId(), unreadOnly, page, size),
+                adminService.listNotifications(currentUserService.requireUserId(), unreadOnly, category, search, page, size),
                 "Notifications retrieved"
         );
+    }
+
+    @GetMapping("/notifications/unread-count")
+    @Operation(summary = "Get unread notification count for the authenticated Super Admin")
+    public ResponseEntity<ApiResponse<AdminUnreadCountDto>> getUnreadNotificationCount() {
+        return ok(
+                adminService.countUnreadNotifications(currentUserService.requireUserId()),
+                "Unread notification count retrieved"
+        );
+    }
+
+    @GetMapping(value = "/notifications/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Subscribe to real-time Super Admin operational notifications (SSE)")
+    public SseEmitter streamNotifications() {
+        UUID adminUserId = currentUserService.requireUserId();
+        if (realtimeHub == null) {
+            SseEmitter empty = new SseEmitter(1_000L);
+            empty.complete();
+            return empty;
+        }
+        return realtimeHub.subscribe(adminUserId);
     }
 
     @PatchMapping("/notifications/{id}/read")
@@ -222,6 +260,15 @@ public class AdminController {
     public ResponseEntity<ApiResponse<Void>> markNotificationRead(@PathVariable UUID id) {
         adminService.markNotificationRead(id, currentUserService.requireUserId());
         return ok(null, "Notification marked as read");
+    }
+
+    @PatchMapping("/notifications/read-all")
+    @Operation(summary = "Mark all unread notifications as read for the authenticated Super Admin")
+    public ResponseEntity<ApiResponse<AdminMarkAllReadDto>> markAllNotificationsRead() {
+        return ok(
+                adminService.markAllNotificationsRead(currentUserService.requireUserId()),
+                "All notifications marked as read"
+        );
     }
 
     @GetMapping("/audit-logs")

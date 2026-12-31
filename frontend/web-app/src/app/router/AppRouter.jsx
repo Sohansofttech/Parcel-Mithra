@@ -20,10 +20,12 @@ import { CustomerNotificationsPage } from '@/modules/customer/CustomerNotificati
 import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
 import { CustomerProfilePage } from '@/modules/customer/CustomerProfilePage';
+import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { SavedAddressesPage } from '@/modules/customer/SavedAddressesPage';
 import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
+import { DriverApplicationPage } from '@/modules/driver/DriverApplicationPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
 import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
@@ -85,7 +87,18 @@ export function AppRouter() {
           <Route path="tracking" element={<CustomerTrackingPage />} />
           <Route path="payments" element={<CustomerPaymentsPage />} />
           <Route path="notifications" element={<CustomerNotificationsPage />} />
+          <Route path="support" element={<CustomerSupportPage />} />
         </Route>
+
+        {/* New Driver applicants keep a CUSTOMER session until Operations approval. */}
+        <Route
+          path={ROUTES.DRIVER_REGISTER}
+          element={
+            <ProtectedRoute allowedRoles={[ROLES.CUSTOMER]}>
+              <DriverApplicationPage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Driver Portal */}
         <Route

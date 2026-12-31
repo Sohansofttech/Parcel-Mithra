@@ -1,7 +1,9 @@
 package com.logistics.platform.admin.service;
 
 import com.logistics.platform.admin.dto.AdminDashboardDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminMarkAllReadDto;
 import com.logistics.platform.admin.dto.AdminDtos.AdminNotificationDto;
+import com.logistics.platform.admin.dto.AdminDtos.AdminUnreadCountDto;
 import com.logistics.platform.admin.dto.AdminDtos.AuditLogDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingDetailDto;
 import com.logistics.platform.admin.dto.AdminDtos.BookingSummaryDto;
@@ -50,6 +52,7 @@ public class UnconfiguredAdminQueryService implements AdminQueryService {
     @Override public PageResponse<BookingSummaryDto> listBookings(String s, String st, int p, int sz) { throw notConfigured(); }
     @Override public BookingDetailDto getBooking(UUID id) { throw notConfigured(); }
     @Override public PageResponse<DriverDocumentDto> listKycQueue(String st, int p, int sz) { throw notConfigured(); }
+    @Override public PageResponse<DriverDocumentDto> listKycQueue(String st, String q, String dt, boolean iv, int p, int sz) { throw notConfigured(); }
     @Override public KycDecisionResponse approveKyc(UUID id, String n, UUID a) { throw notConfigured(); }
     @Override public KycDecisionResponse rejectKyc(UUID id, String r, UUID a) { throw notConfigured(); }
     @Override public List<ServiceZoneDto> listServiceZones() { throw notConfigured(); }
@@ -57,7 +60,10 @@ public class UnconfiguredAdminQueryService implements AdminQueryService {
     @Override public PageResponse<SupportTicketDto> listSupportTickets(String st, int p, int sz) { throw notConfigured(); }
     @Override public PageResponse<DisputeDto> listDisputes(String st, int p, int sz) { throw notConfigured(); }
     @Override public PageResponse<AdminNotificationDto> listNotifications(UUID a, boolean u, int p, int sz) { throw notConfigured(); }
+    @Override public PageResponse<AdminNotificationDto> listNotifications(UUID a, boolean u, String c, String q, int p, int sz) { throw notConfigured(); }
+    @Override public AdminUnreadCountDto countUnreadNotifications(UUID a) { throw notConfigured(); }
     @Override public void markNotificationRead(UUID id, UUID a) { throw notConfigured(); }
+    @Override public AdminMarkAllReadDto markAllNotificationsRead(UUID a) { throw notConfigured(); }
     @Override public PageResponse<AuditLogDto> listAuditLogs(int p, int sz) { throw notConfigured(); }
     @Override public List<SystemSettingDto> listSettings() { throw notConfigured(); }
 }

@@ -12,9 +12,10 @@ export function formatErrorMessage(error) {
   const apiMessage = error.response?.data?.message;
   const reqPath = error.config?.url || '';
   if (error.response?.status === 404) {
-    return apiMessage
-      ? `${apiMessage}${reqPath ? ` (${reqPath})` : ''} — confirm the latest Spring Boot backend is running.`
-      : `Endpoint not found${reqPath ? ` (${reqPath})` : ''}. Confirm the latest Spring Boot backend is running.`;
+    if (apiMessage && apiMessage !== 'Endpoint not found') {
+      return apiMessage;
+    }
+    return `Endpoint not found${reqPath ? ` (${reqPath})` : ''} — confirm the latest Spring Boot backend is running.`;
   }
   if (error.response?.status === 405) {
     return apiMessage || `HTTP method not allowed${reqPath ? ` (${reqPath})` : ''}.`;

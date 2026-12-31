@@ -257,6 +257,23 @@ public class PostgresDispatchService implements DispatchService {
                 authenticatedUserId
         );
         notifyCustomerPickupOtp(booking.id(), booking.bookingNumber(), pickupOtp);
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "dispatch:accepted:" + assignmentId,
+                        "DRIVER_ACCEPTED_BOOKING",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        booking.id(),
+                        "BOOKING",
+                        booking.id(),
+                        "Driver Accepted Booking — " + booking.bookingNumber(),
+                        "Driver " + driver.id() + " accepted booking " + booking.bookingNumber() + ".",
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", booking.bookingNumber(), "driverId", driver.id().toString())
+                )
+        );
 
         return new DispatchResultResponse(
                 booking.id(),
@@ -309,6 +326,24 @@ public class PostgresDispatchService implements DispatchService {
                 "OFFER_DECLINED",
                 Map.of("driverId", currentDriverId.toString(), "reason", cleanReason != null ? cleanReason : ""),
                 authenticatedUserId
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "dispatch:declined:" + assignmentId,
+                        "DRIVER_DECLINED_OFFER",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        "WARNING",
+                        authenticatedUserId,
+                        "DRIVER",
+                        booking.id(),
+                        "BOOKING",
+                        booking.id(),
+                        "Driver Declined Offer — " + booking.bookingNumber(),
+                        "Driver " + currentDriverId + " declined booking " + booking.bookingNumber() + (cleanReason != null ? ". Reason: " + cleanReason : "."),
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", booking.bookingNumber(), "driverId", currentDriverId.toString())
+                )
         );
 
         if (DISPATCHABLE_BOOKING_STATUSES.contains(booking.status())
@@ -379,6 +414,24 @@ public class PostgresDispatchService implements DispatchService {
                 "OFFER_EXPIRED",
                 Map.of("driverId", assignment.driverId().toString()),
                 null
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "dispatch:expired:" + assignment.id(),
+                        "DISPATCH_OFFER_EXPIRED",
+                        com.logistics.platform.events.AdminEventCategory.SYSTEM_ALERTS,
+                        "WARNING",
+                        null,
+                        "SYSTEM",
+                        booking.id(),
+                        "BOOKING",
+                        booking.id(),
+                        "Dispatch Offer Expired — " + booking.bookingNumber(),
+                        "Offer to driver " + assignment.driverId() + " expired for booking " + booking.bookingNumber() + ".",
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", booking.bookingNumber(), "driverId", assignment.driverId().toString())
+                )
         );
 
         if (DISPATCHABLE_BOOKING_STATUSES.contains(booking.status())
@@ -541,6 +594,23 @@ public class PostgresDispatchService implements DispatchService {
                 eventType,
                 Map.of("driverId", targetDriver.id().toString(), "vehicleId", targetVehicle.id().toString()),
                 adminUserId
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "dispatch:" + eventType.toLowerCase(Locale.ROOT) + ":" + assignmentId,
+                        eventType,
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        adminUserId,
+                        "SUPER_ADMIN",
+                        booking.id(),
+                        "BOOKING",
+                        booking.id(),
+                        (isReassignment ? "Booking Reassigned — " : "Driver Assigned — ") + booking.bookingNumber(),
+                        "Booking " + booking.bookingNumber() + (isReassignment ? " reassigned to " : " assigned to ") + "driver " + targetDriver.id() + ".",
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", booking.bookingNumber(), "driverId", targetDriver.id().toString(), "reassigned", isReassignment)
+                )
         );
         if (pickupOtp != null) {
             notifyCustomerPickupOtp(booking.id(), booking.bookingNumber(), pickupOtp);

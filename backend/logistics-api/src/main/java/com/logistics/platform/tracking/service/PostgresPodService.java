@@ -342,6 +342,43 @@ public class PostgresPodService implements PodService {
             } catch (BadSqlGrammarException ex) {
                 throw rethrowIfMissingMigration14("cash_due_inr", "42703", ex);
             }
+            com.logistics.platform.events.OperationalEventService.emit(
+                    jdbc,
+                    com.logistics.platform.events.OperationalEventRequest.info(
+                            "cod:collected:" + bookingId,
+                            "COD_COLLECTED",
+                            com.logistics.platform.events.AdminEventCategory.COD,
+                            authenticatedUserId,
+                            "DRIVER",
+                            bookingId,
+                            "COD",
+                            driverId,
+                            "COD Collected — " + header.bookingNumber(),
+                            "Driver collected INR " + collectCashInr + " cash. Outstanding COD commission due: INR " + nextDue + ".",
+                            "/super-admin/payouts",
+                            java.util.Map.of("bookingNumber", header.bookingNumber(), "cashCollectedInr", collectCashInr.toPlainString(), "cashDueInr", nextDue.toPlainString())
+                    )
+            );
+            if (shouldBlock) {
+                com.logistics.platform.events.OperationalEventService.emit(
+                        jdbc,
+                        new com.logistics.platform.events.OperationalEventRequest(
+                                "cod:blocked:" + driverId + ":" + bookingId,
+                                "DRIVER_COD_BLOCKED",
+                                com.logistics.platform.events.AdminEventCategory.SYSTEM_ALERTS,
+                                "CRITICAL",
+                                authenticatedUserId,
+                                "SYSTEM",
+                                bookingId,
+                                "DRIVER",
+                                driverId,
+                                "Driver COD Jobs Blocked — Due Limit Reached",
+                                "Driver " + driverId + " reached COD commission due limit (INR " + nextDue + " / " + driver.cashDueLimitInr() + ").",
+                                "/super-admin/payouts",
+                                java.util.Map.of("driverId", driverId.toString(), "cashDueInr", nextDue.toPlainString())
+                        )
+                );
+            }
         } else {
             if (finalFareInr.compareTo(BigDecimal.ZERO) > 0) {
                 jdbc.update(
@@ -371,6 +408,23 @@ public class PostgresPodService implements PodService {
 
         // 14. Safely release driver and vehicle if no other active booking references them
         releaseDriverAndVehicleIfIdle(driverId, booking.vehicleId(), bookingId);
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "pod:completed:" + bookingId,
+                        "DELIVERY_COMPLETED_POD",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        bookingId,
+                        "BOOKING",
+                        bookingId,
+                        "Delivery Completed (POD) — " + header.bookingNumber(),
+                        "Proof of Delivery submitted for " + header.bookingNumber() + " (recipient: " + recipientName + ", final fare: INR " + finalFareInr + ").",
+                        "/super-admin/bookings",
+                        java.util.Map.of("bookingNumber", header.bookingNumber(), "handoverReference", handoverRef, "cod", isCod)
+                )
+        );
 
         return loadHistoryItemById(bookingId, driverId);
     }

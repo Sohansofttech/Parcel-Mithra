@@ -258,7 +258,9 @@ class DriverProfileControllerTest {
                         "XXXXXXXX7412",
                         "HDFC0001234",
                         "karthik@okhdfcbank",
-                        "PENDING"
+                        "PENDING",
+                        null,
+                        null
                 )
         );
     }

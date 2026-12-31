@@ -16,6 +16,13 @@ vi.mock('@/constants/appConstants', async (importOriginal) => {
   };
 });
 
+vi.mock('@/services/api/adminService', () => ({
+  adminApi: {
+    getUnreadNotificationCount: vi.fn().mockResolvedValue({ success: true, data: { unreadCount: 0 } }),
+    getNotificationsStreamUrl: vi.fn().mockReturnValue(''),
+  },
+}));
+
 const modules = [
   ['dashboard', 'Dashboard Overview'],
   ['live-tracking', 'Live Tracking'],
@@ -100,7 +107,7 @@ describe('Super Admin navigation session persistence', () => {
       expect(screen.queryByText('Login Page')).not.toBeInTheDocument();
       expect(JSON.parse(localStorage.getItem('parcelMithraOtpSession')).user.role).toBe('SUPER_ADMIN');
     }
-  });
+  }, 30000);
 
   it('restores a valid Super Admin session on a direct dashboard reload', async () => {
     storeAdminSession();

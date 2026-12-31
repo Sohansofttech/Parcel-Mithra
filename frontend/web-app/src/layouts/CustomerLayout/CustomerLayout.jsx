@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router-dom';
-import { Bell, Bike, BookMarked, CreditCard, Home, MapPin, PackagePlus, Settings, User } from 'lucide-react';
+import { Bell, Bike, BookMarked, CreditCard, Home, LifeBuoy, MapPin, PackagePlus, Settings, User } from 'lucide-react';
 import { PortalShell } from '@/components/navigation/PortalShell';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { to: '/customer/addresses', label: 'Saved Addresses', icon: BookMarked },
   { to: '/customer/profile', label: 'Profile', icon: User },
   { to: '/customer/notifications', label: 'Alerts', icon: Bell },
+  { to: '/customer/support', label: 'Support', icon: LifeBuoy },
   { to: '/customer/settings', label: 'Settings', icon: Settings },
 ];
 

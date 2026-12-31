@@ -10,6 +10,7 @@ import com.logistics.platform.driver.dto.DriverDocumentResponse;
 import com.logistics.platform.driver.dto.DriverProfileResponse;
 import com.logistics.platform.driver.entity.DriverAvailability;
 import com.logistics.platform.driver.entity.DriverDocument;
+import com.logistics.platform.driver.entity.DriverDocumentType;
 import com.logistics.platform.driver.entity.DriverProfile;
 import com.logistics.platform.driver.entity.DriverVerification;
 import com.logistics.platform.driver.entity.KycStatus;
@@ -41,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -107,6 +109,7 @@ class AdminVerificationServiceTest {
         when(driverRepository.findById(driverId)).thenReturn(Optional.of(driver));
         when(driverRepository.save(any(DriverProfile.class))).thenAnswer(inv -> inv.getArgument(0));
         when(verificationRepository.save(any(DriverVerification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(driverDocRepository.findByDriverIdOrderByUpdatedAtDesc(driverId)).thenReturn(approvedMandatoryDocs(driverId));
 
         DriverProfileResponse approved = service.reviewDriverKyc(
                 adminAuth, driverId, new AdminReviewRequest(KycStatus.APPROVED, "Verified DL & ID")
@@ -128,6 +131,21 @@ class AdminVerificationServiceTest {
         );
         assertEquals(KycStatus.REJECTED, rejected.kycStatus());
         assertEquals(DriverAvailability.OFFLINE, rejected.availabilityStatus());
+    }
+
+    @Test
+    void finalDriverApprovalRequiresAllMandatoryDocuments() {
+        UUID driverId = UUID.randomUUID();
+        DriverProfile driver = new DriverProfile(UUID.randomUUID());
+        driver.setId(driverId);
+        driver.setKycStatus(KycStatus.PENDING);
+        when(driverRepository.findById(driverId)).thenReturn(Optional.of(driver));
+        when(driverDocRepository.findByDriverIdOrderByUpdatedAtDesc(driverId)).thenReturn(List.of());
+
+        ApiException error = assertThrows(ApiException.class, () -> service.reviewDriverKyc(
+                adminAuth, driverId, new AdminReviewRequest(KycStatus.APPROVED, null)));
+        assertEquals("DRIVER_KYC_DOCUMENTS_INCOMPLETE", error.getErrorCode());
+        org.mockito.Mockito.verify(driverRepository, org.mockito.Mockito.never()).save(any(DriverProfile.class));
     }
 
     @Test
@@ -205,6 +223,18 @@ class AdminVerificationServiceTest {
         assertEquals(KycStatus.APPROVED, docRes.verificationStatus());
         assertNull(docRes.rejectionReason());
         assertNotNull(docRes.reviewedAt());
+
+        VehicleDocument insurance = new VehicleDocument();
+        insurance.setId(UUID.randomUUID());
+        insurance.setVehicleId(vehicleId);
+        insurance.setDocumentType(VehicleDocumentType.INSURANCE);
+        insurance.setVerificationStatus(KycStatus.APPROVED);
+        when(vehicleDocRepository.findByVehicleIdOrderByUpdatedAtDesc(vehicleId)).thenReturn(List.of(doc, insurance));
+        VehicleResponse approved = service.reviewVehicleCompliance(
+                adminAuth, vehicleId, new AdminReviewRequest(KycStatus.APPROVED, null));
+        assertEquals(KycStatus.APPROVED, approved.complianceStatus());
+        assertEquals(adminUserId, approved.complianceReviewedBy());
+        assertNotNull(approved.complianceReviewedAt());
     }
 
     @Test
@@ -227,11 +257,24 @@ class AdminVerificationServiceTest {
         driver.setId(driverId);
         driver.setKycStatus(KycStatus.APPROVED);
         when(driverRepository.findById(driverId)).thenReturn(Optional.of(driver));
+        when(driverDocRepository.findByDriverIdOrderByUpdatedAtDesc(driverId)).thenReturn(approvedMandatoryDocs(driverId));
 
         ApiException repeated = assertThrows(ApiException.class, () -> service.reviewDriverKyc(
                 adminAuth, driverId, new AdminReviewRequest(KycStatus.APPROVED, null)
         ));
         assertEquals(HttpStatus.CONFLICT, repeated.getStatus());
+    }
+
+    private static List<DriverDocument> approvedMandatoryDocs(UUID driverId) {
+        return List.of(DriverDocumentType.AADHAAR_MASKED, DriverDocumentType.DRIVING_LICENSE_FRONT,
+                        DriverDocumentType.SELFIE_LIVE, DriverDocumentType.BANK_PROOF)
+                .stream().map(type -> {
+                    DriverDocument document = new DriverDocument();
+                    document.setDriverId(driverId);
+                    document.setDocumentType(type);
+                    document.setVerificationStatus(KycStatus.APPROVED);
+                    return document;
+                }).toList();
     }
 
     @Test
@@ -247,6 +290,7 @@ class AdminVerificationServiceTest {
         driver.setKycStatus(KycStatus.PENDING);
 
         when(driverRepository.findById(driverId)).thenReturn(Optional.of(driver));
+        when(driverDocRepository.findByDriverIdOrderByUpdatedAtDesc(driverId)).thenReturn(approvedMandatoryDocs(driverId));
         when(driverRepository.save(any(DriverProfile.class))).thenAnswer(inv -> inv.getArgument(0));
         when(verificationRepository.save(any(DriverVerification.class)))
                 .thenThrow(new RuntimeException("Simulated DB audit insert failure"));

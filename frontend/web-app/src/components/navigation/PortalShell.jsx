@@ -27,6 +27,7 @@ export function PortalShell({
   accentBadge = 'Foundation Shell',
   showPortalSwitcher = true,
   stickySidebar = false,
+  headerSlot = null,
   children,
 }) {
   const { user, isAuthenticated, role, signOut } = useAuth();
@@ -67,7 +68,7 @@ export function PortalShell({
         ? 'LOCAL DEMO MODE'
         : accentBadge;
 
-  const renderLink = ({ to, label, icon: Icon, end }) => (
+  const renderLink = ({ to, label, icon: Icon, end, badge }) => (
     <NavLink
       key={to}
       to={to}
@@ -75,7 +76,7 @@ export function PortalShell({
       onClick={() => setMobileOpen(false)}
       className={({ isActive }) =>
         cn(
-          'inline-flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition lg:w-full',
+          'inline-flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition lg:w-full',
           isActive
             ? isDark
               ? 'bg-brand-600 text-white shadow-sm'
@@ -86,8 +87,21 @@ export function PortalShell({
         )
       }
     >
-      {Icon && <Icon className="h-4 w-4 shrink-0" />}
-      <span className="truncate">{label}</span>
+      <span className="inline-flex min-w-0 items-center gap-2.5">
+        {Icon && <Icon className="h-4 w-4 shrink-0" />}
+        <span className="truncate">{label}</span>
+      </span>
+      {badge > 0 && (
+        <span
+          aria-label={`${badge} unread`}
+          className={cn(
+            'inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none',
+            isDark ? 'bg-rose-500 text-white' : 'bg-brand-600 text-white'
+          )}
+        >
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
     </NavLink>
   );
 
@@ -262,6 +276,7 @@ export function PortalShell({
             <StatusBadge tone={isAuthenticated ? 'success' : IS_DEV_DIRECT_PORTAL_MODE || isLocalAdminDashboardPreview ? 'info' : 'warning'}>
               {isAuthenticated ? 'Authenticated' : resolvedBadge}
             </StatusBadge>
+            {headerSlot}
             {settingsPath && (
               <Link
                 to={settingsPath}

@@ -429,6 +429,11 @@ export function DriverProfilePage() {
               }
             />
           </div>
+          {profile?.bankDetails?.rejectionReason && (
+            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              Bank account review feedback: {profile.bankDetails.rejectionReason}. Update the details and resubmit for review.
+            </p>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <TextInput

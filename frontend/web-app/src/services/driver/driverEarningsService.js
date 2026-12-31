@@ -18,3 +18,9 @@ export async function listPayouts(params = {}) {
     liveRequest: () => apiClient.get('/driver/payouts', { params }),
   });
 }
+
+export async function getCodOverview() {
+  return runDriverService({
+    liveRequest: () => apiClient.get('/driver/cod'),
+  });
+}

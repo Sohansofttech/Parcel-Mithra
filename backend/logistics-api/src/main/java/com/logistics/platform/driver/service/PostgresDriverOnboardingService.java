@@ -151,6 +151,23 @@ public class PostgresDriverOnboardingService implements DriverOnboardingService 
                             "WHERE id = ?",
                     record.id()
             );
+            com.logistics.platform.events.OperationalEventService.emit(
+                    jdbc,
+                    com.logistics.platform.events.OperationalEventRequest.info(
+                            "kyc:doc_submitted:" + record.id() + ":" + System.currentTimeMillis(),
+                            "DRIVER_DOCUMENT_SUBMITTED",
+                            com.logistics.platform.events.AdminEventCategory.KYC,
+                            authenticatedUserId,
+                            "DRIVER",
+                            null,
+                            "KYC",
+                            driverId,
+                            "KYC Document Submitted — " + spec.label(),
+                            "Driver submitted/resubmitted " + spec.label() + " for verification.",
+                            "/super-admin/kyc",
+                            java.util.Map.of("driverId", driverId.toString(), "documentType", spec.dbDocumentType())
+                    )
+            );
         } else {
             UUID vehicleId = resolveDriverVehicleId(driverId);
             List<DocumentRecord> rows = jdbc.query(
@@ -173,6 +190,23 @@ public class PostgresDriverOnboardingService implements DriverOnboardingService 
                             "rejection_reason = NULL, reviewed_by = NULL, reviewed_at = NULL, updated_at = NOW() " +
                             "WHERE id = ?",
                     record.id()
+            );
+            com.logistics.platform.events.OperationalEventService.emit(
+                    jdbc,
+                    com.logistics.platform.events.OperationalEventRequest.info(
+                            "vehicle:doc_submitted:" + record.id() + ":" + System.currentTimeMillis(),
+                            "VEHICLE_DOCUMENT_SUBMITTED",
+                            com.logistics.platform.events.AdminEventCategory.VEHICLES,
+                            authenticatedUserId,
+                            "DRIVER",
+                            null,
+                            "VEHICLE",
+                            vehicleId,
+                            "Vehicle Document Submitted — " + spec.label(),
+                            "Driver submitted/resubmitted vehicle document (" + spec.label() + ") for review.",
+                            "/super-admin/vehicles",
+                            java.util.Map.of("vehicleId", vehicleId.toString(), "documentType", spec.dbDocumentType())
+                    )
             );
         }
 
@@ -278,13 +312,49 @@ public class PostgresDriverOnboardingService implements DriverOnboardingService 
                         "account_number_masked = EXCLUDED.account_number_masked, " +
                         "ifsc_code = EXCLUDED.ifsc_code, " +
                         "upi_id = EXCLUDED.upi_id, " +
-                        "verification_status = 'PENDING'::public.kyc_status",
+                        "verification_status = 'PENDING'::public.kyc_status, " +
+                        "rejection_reason = NULL, reviewed_by = NULL, reviewed_at = NULL",
                 driverId,
                 holderName,
                 bankName,
                 maskedAccount,
                 ifscCode,
                 upiId
+        );
+        long submitTs = System.currentTimeMillis();
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "kyc:onboarding:" + driverId + ":" + submitTs,
+                        "DRIVER_KYC_SUBMITTED",
+                        com.logistics.platform.events.AdminEventCategory.KYC,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "KYC",
+                        driverId,
+                        "Driver Onboarding & KYC Submitted",
+                        "Driver " + driverId + " submitted full KYC onboarding details for review.",
+                        "/super-admin/kyc",
+                        java.util.Map.of("driverId", driverId.toString(), "licenseClass", licenseClass)
+                )
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "bank:submitted:" + driverId + ":" + submitTs,
+                        "BANK_ACCOUNT_SUBMITTED",
+                        com.logistics.platform.events.AdminEventCategory.PAYOUTS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "BANK_ACCOUNT",
+                        driverId,
+                        "Bank Account Submitted for Review",
+                        "Driver " + driverId + " submitted bank account (" + maskedAccount + ", " + ifscCode + ") for verification.",
+                        "/super-admin/payouts",
+                        java.util.Map.of("driverId", driverId.toString(), "bankName", bankName)
+                )
         );
 
         return loadOnboardingSnapshot(authenticatedUserId);

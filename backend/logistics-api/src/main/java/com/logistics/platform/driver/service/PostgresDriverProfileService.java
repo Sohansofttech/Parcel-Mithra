@@ -195,6 +195,23 @@ public class PostgresDriverProfileService implements DriverProfileService {
                 targetStatus,
                 current.driverId()
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "driver:availability:" + current.driverId() + ":" + targetStatus + ":" + System.currentTimeMillis(),
+                        "DRIVER_AVAILABILITY_CHANGED",
+                        com.logistics.platform.events.AdminEventCategory.DRIVERS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "DRIVER",
+                        current.driverId(),
+                        "Driver Status: " + targetStatus,
+                        "Driver " + current.driverId() + " changed availability from " + current.availabilityStatus() + " to " + targetStatus + ".",
+                        "/super-admin/drivers",
+                        java.util.Map.of("driverId", current.driverId().toString(), "from", current.availabilityStatus(), "to", targetStatus)
+                )
+        );
 
         return loadProfileByUserId(authenticatedUserId);
     }
@@ -265,13 +282,31 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         "account_number_masked = EXCLUDED.account_number_masked, " +
                         "ifsc_code = EXCLUDED.ifsc_code, " +
                         "upi_id = EXCLUDED.upi_id, " +
-                        "verification_status = 'PENDING'::public.kyc_status",
+                        "verification_status = 'PENDING'::public.kyc_status, " +
+                        "rejection_reason = NULL, reviewed_by = NULL, reviewed_at = NULL",
                 driverId,
                 holderName,
                 bankName,
                 maskedAccount,
                 ifscCode,
                 upiId
+        );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "bank:updated:" + driverId + ":" + System.currentTimeMillis(),
+                        "BANK_ACCOUNT_SUBMITTED",
+                        com.logistics.platform.events.AdminEventCategory.PAYOUTS,
+                        authenticatedUserId,
+                        "DRIVER",
+                        null,
+                        "BANK_ACCOUNT",
+                        driverId,
+                        "Bank Account Resubmitted for Review",
+                        "Driver " + driverId + " updated bank details (" + maskedAccount + ", " + ifscCode + ") — pending verification.",
+                        "/super-admin/payouts",
+                        java.util.Map.of("driverId", driverId.toString(), "bankName", bankName)
+                )
         );
 
         return loadProfileByUserId(authenticatedUserId);
@@ -349,7 +384,8 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         "dba.account_number_masked AS bank_account_number_masked, " +
                         "dba.ifsc_code AS bank_ifsc_code, " +
                         "dba.upi_id AS bank_upi_id, " +
-                        "dba.verification_status::TEXT AS bank_verification_status " +
+                        "dba.verification_status::TEXT AS bank_verification_status, " +
+                        "dba.rejection_reason AS bank_rejection_reason, dba.reviewed_at AS bank_reviewed_at " +
                         "FROM public.driver_profiles dp " +
                         "JOIN public.profiles p ON p.id = dp.user_id " +
                         "LEFT JOIN public.driver_bank_accounts dba ON dba.driver_id = dp.id " +
@@ -372,7 +408,9 @@ public class PostgresDriverProfileService implements DriverProfileService {
                         rs.getString("bank_account_number_masked"),
                         rs.getString("bank_ifsc_code"),
                         rs.getString("bank_upi_id"),
-                        rs.getString("bank_verification_status")
+                        rs.getString("bank_verification_status"),
+                        rs.getString("bank_rejection_reason"),
+                        toInstant(rs.getTimestamp("bank_reviewed_at"))
                 )
                 : null;
 

@@ -44,6 +44,9 @@ public class DriverProfile {
     @Column(name = "kyc_status", nullable = false)
     private KycStatus kycStatus = KycStatus.NOT_SUBMITTED;
 
+    @Column(name = "kyc_rejection_reason", length = 1000)
+    private String kycRejectionReason;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     @Column(name = "availability_status", nullable = false)
@@ -100,6 +103,8 @@ public class DriverProfile {
     public void setLicenseExpiryDate(LocalDate licenseExpiryDate) { this.licenseExpiryDate = licenseExpiryDate; }
     public KycStatus getKycStatus() { return kycStatus; }
     public void setKycStatus(KycStatus kycStatus) { this.kycStatus = kycStatus; }
+    public String getKycRejectionReason() { return kycRejectionReason; }
+    public void setKycRejectionReason(String kycRejectionReason) { this.kycRejectionReason = kycRejectionReason; }
     public DriverAvailability getAvailabilityStatus() { return availabilityStatus; }
     public void setAvailabilityStatus(DriverAvailability availabilityStatus) { this.availabilityStatus = availabilityStatus; }
     public String getOperatingCity() { return operatingCity; }

@@ -25,6 +25,8 @@ class OtpAndRazorpaySecurityUnitTest {
     @Test
     void normalizesIndianMobileNumbersAndMasksInLogs() {
         assertThat(PhoneNumberUtils.normalizeToTenDigits("+91 98765-43210")).isEqualTo("9876543210");
+        assertThat(PhoneNumberUtils.normalizeToTenDigits("+91 88841 76048")).isEqualTo("8884176048");
+        assertThat(PhoneNumberUtils.normalizeToTenDigits("8884176048")).isEqualTo("8884176048");
         assertThat(PhoneNumberUtils.normalizeToTenDigits("09876543210")).isEqualTo("9876543210");
         assertThat(PhoneNumberUtils.toE164("9876543210")).isEqualTo("+919876543210");
         assertThat(PhoneNumberUtils.maskPhone("9876543210")).isEqualTo("******3210");
@@ -43,6 +45,9 @@ class OtpAndRazorpaySecurityUnitTest {
         props.getAuth().setAdminAllowedPhoneNumbers("+91 9000000001, 9000000002, invalid");
         Set<String> allow = props.getAuth().getNormalizedAdminPhoneAllowlist();
         assertThat(allow).containsExactlyInAnyOrder("9000000001", "9000000002");
+
+        props.getAuth().setAdminAllowedPhoneNumbers("+91 8884176048");
+        assertThat(props.getAuth().getNormalizedAdminPhoneAllowlist()).containsExactly("8884176048");
     }
 
     @Test

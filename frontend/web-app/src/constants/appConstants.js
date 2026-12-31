@@ -96,6 +96,7 @@ export const ROUTES = Object.freeze({
   CUSTOMER_ADDRESSES: '/customer/addresses',
   CUSTOMER_SETTINGS: '/customer/settings',
   DRIVER: '/driver',
+  DRIVER_REGISTER: '/driver/register',
   DRIVER_PROFILE: '/driver/profile',
   DRIVER_ONBOARDING: '/driver/onboarding',
   DRIVER_VEHICLE: '/driver/vehicle',
