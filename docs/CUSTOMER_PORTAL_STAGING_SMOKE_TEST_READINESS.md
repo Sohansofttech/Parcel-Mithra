@@ -65,9 +65,13 @@
 | `20261224150012_rls_policies_and_grants.sql` | RLS & least-privilege grants | **Not applied** |
 | `20261226150013_booking_quote_binding_and_fare_snapshot.sql` | 1:1 `bookings.price_quote_id` & fare snapshot columns | **Not applied** |
 
-### B. Migrations Present Only in Unmerged PR #11 (`docs/database-migration-review-package`)
-- `20261228150014_mobile_otp_authentication.sql` (mobile OTP `otp_challenges` & E.164 phone normalization)
-- `20261228150015_security_audit_hardening.sql` (`driver_assignments` concurrency unique indexes, `profiles.phone` write protection, `idx_price_quotes_service_zone`)
+### B. Additional Canonical / Draft Migrations Present on Current Branch
+- `20261228130001_otp_tracking_and_auth_sessions.sql` (**pending review / not applied** — `auth_otp_challenges`, `auth_sessions`, `delivery_completion_otps`, `booking_tracking_state`, `profiles.{phone_verified_at,last_login_at}`)
+- `20261228150014_driver_portal_extensions.sql` (**REVIEWED DRAFT — not approved / not applied** — `driver_profiles.cash_*`, `driver_bank_accounts`, `driver_payouts`, `delivery_proofs`, vehicle/booking extensions)
+- `20261229150015_super_admin_dashboard_extensions.sql` (**REVIEWED DRAFT — not approved / not applied** — Super Admin pricing/audit extensions, preferences, saved filters, dispute evidence/history, report exports)
+- `20261231170000_admin_workflows_financial_support.sql` (**REVIEWED DRAFT — not approved / not applied** — COD settlements, bank/vehicle review audit columns, `chk_driver_bank_rejection_reason`, column-scoped support ticket/message RLS)
+
+*(Note: legacy draft names `20261228150014_mobile_otp_authentication.sql` and `20261228150015_security_audit_hardening.sql` from earlier unmerged PR #11 do not exist in `database/supabase/migrations/` on this branch.)*
 
 ### C. Unmerged PR #12 (`ci/modernize-github-actions`)
 - Updates GitHub Actions workflow versions in `.github/workflows/ci.yml` only; **not** a database prerequisite.
@@ -78,7 +82,7 @@
 
 ## 4. Test Execution Instructions (Authorized Staging Only)
 
-1. Confirm Team Lead & DBA have applied canonical migrations (`01`–`13`, plus `14`–`15` once PR #11 merges) and enabled `public.custom_access_token_hook` in the **staging** Supabase project.
+1. Confirm Team Lead & DBA have applied canonical migrations (`20261224150001`–`20261226150013`, plus approved drafts `20261228130001`, `20261228150014`, `20261229150015`, `20261231170000` where required) and enabled `public.custom_access_token_hook` in the **staging** Supabase project.
 2. Populate `backend/logistics-api/.env` and `frontend/web-app/.env` pointing **exclusively** to the authorized staging Supabase project, with `VITE_AUTH_REQUIRED=true`, `VITE_LOCAL_DEMO_MODE=false`, and `VITE_CUSTOMER_PREVIEW=false`.
 3. Start Spring Boot (`SPRING_PROFILES_ACTIVE=prod` or `dev-db` with explicit staging `SUPABASE_JWT_*`) and verify `GET /api/v1/health` returns `databaseStatus: "CONNECTED"` and `authStatus: "CONFIGURED"`.
 4. Start Vite (`npm run dev`) or serve the production build (`npm run build && npm run preview`) and execute all 13 smoke-test cases below using a dedicated **staging test customer account**.
@@ -121,7 +125,7 @@
 
 ## 7. Blockers Requiring Kiran's Approval
 
-1. **Database Migrations**: Approval to apply canonical migrations (`20261224150001`–`20261226150013`, plus `14`–`15` once PR #11 merges) and seed catalog data (`vehicle_categories`, `service_zones`, `service_zone_coverage`, `pricing_rules`) to the staging Supabase database.
+1. **Database Migrations**: Approval to apply canonical migrations (`20261224150001`–`20261226150013`, plus draft migrations `20261228130001`, `20261228150014`, `20261229150015`, `20261231170000` after team review) and seed catalog data (`vehicle_categories`, `service_zones`, `service_zone_coverage`, `pricing_rules`) to the staging Supabase database.
 2. **Staging Credentials**: Provisioning staging `SUPABASE_DB_*`, `SUPABASE_JWT_*`, `VITE_SUPABASE_*`, and `GOOGLE_MAPS_SERVER_API_KEY` values.
 3. **Supabase Auth Hook & Provider**: Enabling `public.custom_access_token_hook` (and Phone Auth / Test OTPs if testing mobile OTP) in the staging Supabase Dashboard.
 4. **Pending Backend Modules**: `payment/`, `tracking/`, and `notification/` controllers remain unimplemented on `origin/main`.

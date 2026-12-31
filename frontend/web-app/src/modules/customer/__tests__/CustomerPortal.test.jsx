@@ -9,7 +9,27 @@ import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
 import { NotificationBell } from '@/modules/customer/components/NotificationBell';
 
 import { customerService } from '@/services/api/customerService';
+import { customerSupportService } from '@/services/api/customerSupportService';
 import { customerNotificationService } from '@/services/api/customerNotificationService';
+
+vi.mock('@/services/api/customerSupportService', () => ({
+  customerSupportService: {
+    list: vi.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({
+      id: 'sup-1',
+      ticketNumber: 'PM-SUP-20261231-0001',
+      category: 'BOOKING',
+      bookingNumber: 'PM-2026-1001',
+      subject: 'Invoice help',
+      description: 'Need help with invoice download',
+      status: 'OPEN',
+      messages: [],
+      createdAt: '2026-12-31T10:00:00Z',
+    }),
+    detail: vi.fn().mockResolvedValue({}),
+    reply: vi.fn().mockResolvedValue({}),
+  },
+}));
 
 vi.mock('@/services/api/customerNotificationService', () => ({
   customerNotificationService: {
@@ -226,21 +246,28 @@ describe('Customer Portal Upgrade', () => {
     expect(screen.getByText('PM-2026-1000')).toBeInTheDocument();
   });
 
-  it('submits support requests on CustomerSupportPage', async () => {
+  it('submits support requests and displays FAQs on CustomerSupportPage', async () => {
     renderWithPortal(<CustomerSupportPage />);
-    fireEvent.change(screen.getByLabelText(/Booking Number/i), {
+    expect(screen.getByText(/Frequently Asked Questions/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Category/i), {
+      target: { value: 'BOOKING' },
+    });
+    fireEvent.change(screen.getByLabelText(/Booking number/i), {
       target: { value: 'PM-2026-1001' },
     });
-    fireEvent.change(screen.getByLabelText(/Issue Details/i), {
+    fireEvent.change(screen.getByLabelText(/Subject/i), {
+      target: { value: 'Invoice help' },
+    });
+    fireEvent.change(screen.getByLabelText(/Description/i), {
       target: { value: 'Need help with invoice download' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Submit Support Request/i }));
-    expect(await screen.findByText(/Support ticket created and saved for our support team/i)).toBeInTheDocument();
-    expect(screen.getByText('PM-SUP-20261231-0001')).toBeInTheDocument();
-    expect(customerService.createSupportTicket).toHaveBeenCalledWith({
+    fireEvent.click(screen.getByRole('button', { name: /Submit ticket/i }));
+    expect(await screen.findByText(/Need help with invoice download/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/PM-SUP-20261231-0001/).length).toBeGreaterThan(0);
+    expect(customerSupportService.create).toHaveBeenCalledWith({
       category: 'BOOKING',
       bookingNumber: 'PM-2026-1001',
-      subject: null,
+      subject: 'Invoice help',
       description: 'Need help with invoice download',
     });
   });

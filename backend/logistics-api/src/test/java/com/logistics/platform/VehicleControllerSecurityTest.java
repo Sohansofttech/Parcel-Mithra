@@ -163,7 +163,7 @@ class VehicleControllerSecurityTest {
         );
         VehicleResponse created = new VehicleResponse(
                 UUID.randomUUID(), UUID.randomUUID(), categoryId, "KA-01-AB-4821", "Honda", "Activa 6G",
-                (short) 2023, new BigDecimal("25.00"), KycStatus.PENDING, false, true, Instant.now(), Instant.now()
+                (short) 2023, new BigDecimal("25.00"), KycStatus.PENDING, null, null, null, false, true, Instant.now(), Instant.now()
         );
         when(vehicleService.registerVehicle(any(), any())).thenReturn(created);
 

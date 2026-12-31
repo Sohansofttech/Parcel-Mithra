@@ -75,6 +75,22 @@ public class CustomerService {
         customer.setDefaultCity(request.defaultCity().trim());
 
         Customer saved = requireCustomerRepository().save(customer);
+        com.logistics.platform.events.OperationalEventService.emit(
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "customer:profile_updated:" + saved.getId() + ":" + System.currentTimeMillis(),
+                        "CUSTOMER_PROFILE_UPDATED",
+                        com.logistics.platform.events.AdminEventCategory.CUSTOMERS,
+                        userId,
+                        "CUSTOMER",
+                        null,
+                        "CUSTOMER",
+                        saved.getId(),
+                        "Customer Profile Updated",
+                        "Customer " + (profile != null && profile.getFullName() != null ? profile.getFullName() : userId) + " updated profile details (" + saved.getDefaultCity() + ").",
+                        "/super-admin/customers",
+                        java.util.Map.of("customerType", saved.getCustomerType())
+                )
+        );
         return mapper.toProfileResponse(saved, profile);
     }
 

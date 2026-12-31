@@ -24,6 +24,7 @@ public record TwoWheelerVehicleResponse(
         String insurancePolicyNumber,
         LocalDate insuranceExpiryDate,
         String verificationStatus,
+        String complianceRejectionReason,
         Boolean isActive
 ) {
 }

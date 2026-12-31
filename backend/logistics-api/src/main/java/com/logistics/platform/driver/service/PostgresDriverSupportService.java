@@ -127,6 +127,23 @@ public class PostgresDriverSupportService implements DriverSupportService {
                 subject,
                 description
         );
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "support:created:" + created.id(),
+                        "SUPPORT_TICKET_CREATED",
+                        com.logistics.platform.events.AdminEventCategory.SUPPORT,
+                        authenticatedUserId,
+                        "DRIVER",
+                        bookingId,
+                        "SUPPORT_TICKET",
+                        created.id(),
+                        "New DRIVER Support Ticket — " + ticketNumber,
+                        subject + (bookingNumber != null ? " (Booking: " + bookingNumber + ")" : ""),
+                        "/super-admin/support",
+                        java.util.Map.of("ticketNumber", ticketNumber, "category", normalizedCategory, "requesterRole", "DRIVER")
+                )
+        );
 
         return new DriverSupportTicketDto(
                 created.id(),

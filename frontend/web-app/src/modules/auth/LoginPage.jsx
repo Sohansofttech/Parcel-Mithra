@@ -108,9 +108,13 @@ export function LoginPage() {
         navigate(ROUTES.DRIVER_APPLY, { replace: true });
         return;
       }
+      if (portalHint === 'DRIVER' && role === 'CUSTOMER') {
+        navigate(ROUTES.DRIVER_REGISTER, { replace: true });
+        return;
+      }
       navigate(getPortalRouteForRole(role), { replace: true });
     }
-  }, [isAuthenticated, role, navigate, redirectFrom]);
+  }, [isAuthenticated, role, portalHint, navigate, redirectFrom]);
 
   useEffect(() => {
     fetchPublicAuthConfig()
@@ -291,6 +295,10 @@ export function LoginPage() {
         return;
       }
       // Always redirect using the server-verified authoritative role — never the portalHint tab!
+      if (portalHint === 'DRIVER' && signedInUser?.role === 'CUSTOMER') {
+        navigate(ROUTES.DRIVER_REGISTER, { replace: true });
+        return;
+      }
       const target = getPortalRouteForRole(signedInUser?.role);
       if (redirectFrom && target === ROUTES.SUPER_ADMIN_DASHBOARD && redirectFrom.startsWith('/super-admin')) {
         navigate(redirectFrom, { replace: true });

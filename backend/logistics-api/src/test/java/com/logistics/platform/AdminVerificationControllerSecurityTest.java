@@ -177,7 +177,7 @@ class AdminVerificationControllerSecurityTest {
 
         when(adminVerificationService.reviewVehicleCompliance(any(), any(), any())).thenReturn(
                 new VehicleResponse(vehicleId, driverId, UUID.randomUUID(), "KA-01-AB-4821", "Honda", "Activa",
-                        (short) 2023, new BigDecimal("25.00"), KycStatus.APPROVED, false, true, Instant.now(), Instant.now())
+                        (short) 2023, new BigDecimal("25.00"), KycStatus.APPROVED, null, null, null, false, true, Instant.now(), Instant.now())
         );
         mockMvc.perform(put(ApiConstants.API_V1_PREFIX + "/admin/vehicles/" + vehicleId + "/compliance")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)

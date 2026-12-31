@@ -102,8 +102,53 @@ public final class AdminOpsDtos {
             List<RecentPaymentBriefDto> recentPayments,
             List<RecentRegistrationDto> recentRegistrations,
             List<PendingApprovalDto> pendingApprovals,
-            List<AdminDtos.AuditLogDto> recentAdminActivity
+            List<AdminDtos.AuditLogDto> recentAdminActivity,
+            long pendingVehicleApprovals,
+            long pendingBankApprovals,
+            BigDecimal outstandingCodInr,
+            long pendingPayouts,
+            long openSupportTickets
     ) {
+        public DashboardOverviewDto(
+                long totalCustomers,
+                long totalAgents,
+                long totalVehicles,
+                long activeAgents,
+                long availableAgents,
+                long verifiedAgents,
+                long pendingAgentVerification,
+                long totalBookings,
+                long todaysBookings,
+                long pendingBookings,
+                long completedDeliveries,
+                long cancelledBookings,
+                long activeDeliveries,
+                BigDecimal totalRevenueInr,
+                BigDecimal todaysRevenueInr,
+                long pendingPayments,
+                long successfulPayments,
+                long refundRequests,
+                long openDisputes,
+                BigDecimal platformCommissionInr,
+                BigDecimal agentPayoutsInr,
+                List<TimeSeriesPointDto> trendSeries,
+                List<StatusCountDto> bookingStatusDistribution,
+                List<AdminDtos.BookingSummaryDto> recentBookings,
+                List<RecentPaymentBriefDto> recentPayments,
+                List<RecentRegistrationDto> recentRegistrations,
+                List<PendingApprovalDto> pendingApprovals,
+                List<AdminDtos.AuditLogDto> recentAdminActivity
+        ) {
+            this(
+                    totalCustomers, totalAgents, totalVehicles, activeAgents, availableAgents, verifiedAgents,
+                    pendingAgentVerification, totalBookings, todaysBookings, pendingBookings, completedDeliveries,
+                    cancelledBookings, activeDeliveries, totalRevenueInr, todaysRevenueInr, pendingPayments,
+                    successfulPayments, refundRequests, openDisputes, platformCommissionInr, agentPayoutsInr,
+                    trendSeries, bookingStatusDistribution, recentBookings, recentPayments, recentRegistrations,
+                    pendingApprovals, recentAdminActivity,
+                    0L, 0L, BigDecimal.ZERO, 0L, 0L
+            );
+        }
     }
 
     // ── B. User Management ────────────────────────────────────────────────────
@@ -445,7 +490,7 @@ public final class AdminOpsDtos {
     }
 
     public record UpdateSupportTicketRequest(
-            @Pattern(regexp = "OPEN|IN_PROGRESS|WAITING_USER|RESOLVED|CLOSED", message = "Invalid ticket status.")
+            @Pattern(regexp = "OPEN|IN_PROGRESS|WAITING_USER|WAITING_FOR_USER|RESOLVED|CLOSED", message = "Invalid ticket status.")
             String status,
             @Pattern(regexp = "LOW|MEDIUM|HIGH|URGENT", message = "Invalid priority.")
             String priority,

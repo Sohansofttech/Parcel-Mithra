@@ -134,6 +134,17 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
         BigDecimal payouts = tableExists("driver_payouts")
                 ? decimal("SELECT COALESCE(SUM(amount_inr), 0) FROM public.driver_payouts WHERE status = 'PROCESSED'")
                 : BigDecimal.ZERO;
+        long pendingVehicleApprovals = count("SELECT COUNT(*) FROM public.vehicles WHERE compliance_status = 'PENDING'");
+        long pendingBankApprovals = tableExists("driver_bank_accounts")
+                ? count("SELECT COUNT(*) FROM public.driver_bank_accounts WHERE verification_status = 'PENDING'")
+                : 0L;
+        BigDecimal outstandingCodInr = columnExists("driver_profiles", "cash_due_inr")
+                ? decimal("SELECT COALESCE(SUM(cash_due_inr), 0) FROM public.driver_profiles WHERE cash_due_inr > 0")
+                : BigDecimal.ZERO;
+        long pendingPayouts = tableExists("driver_payouts")
+                ? count("SELECT COUNT(*) FROM public.driver_payouts WHERE status IN ('INITIATED','PROCESSING')")
+                : 0L;
+        long openSupportTickets = count("SELECT COUNT(*) FROM public.support_tickets WHERE status IN ('OPEN','IN_PROGRESS','WAITING_USER')");
 
         List<TimeSeriesPointDto> series = buildDailySeries(LocalDate.now(ZoneOffset.UTC).minusDays(safeDays - 1L), LocalDate.now(ZoneOffset.UTC));
         List<StatusCountDto> distribution = jdbc.query(
@@ -200,7 +211,8 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
                 totalCustomers, totalAgents, totalVehicles, activeAgents, availableAgents, verifiedAgents, pendingAgentVerification,
                 totalBookings, todaysBookings, pendingBookings, completedDeliveries, cancelledBookings, activeDeliveries,
                 totalRevenue, todaysRevenue, pendingPayments, successfulPayments, refundRequests, openDisputes, commission, payouts,
-                series, distribution, recentBookings, recentPayments, recentRegs, pendingApprovals, recentAudit
+                series, distribution, recentBookings, recentPayments, recentRegs, pendingApprovals, recentAudit,
+                pendingVehicleApprovals, pendingBankApprovals, outstandingCodInr, pendingPayouts, openSupportTickets
         );
     }
 
@@ -525,6 +537,7 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
         List<VehicleSummaryDto> vehicles = jdbc.query(
                 "SELECT v.id, v.driver_id, p.full_name AS driver_name, v.category_id, vc.display_name AS category_name, " +
                 "v.registration_number, v.make, v.model, v.payload_capacity_kg, v.compliance_status::TEXT, " +
+                "v.compliance_reviewed_at, v.compliance_reviewed_by, v.compliance_rejection_reason, " +
                 "v.is_available, v.is_active, v.created_at FROM public.vehicles v " +
                 "JOIN public.driver_profiles d ON d.id = v.driver_id JOIN public.profiles p ON p.id = d.user_id " +
                 "JOIN public.vehicle_categories vc ON vc.id = v.category_id WHERE v.driver_id = ?",
@@ -539,6 +552,9 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
                         rs.getString("model"),
                         rs.getBigDecimal("payload_capacity_kg"),
                         rs.getString("compliance_status"),
+                        toInstant(rs.getTimestamp("compliance_reviewed_at")),
+                        rs.getObject("compliance_reviewed_by", UUID.class),
+                        rs.getString("compliance_rejection_reason"),
                         rs.getBoolean("is_available"),
                         rs.getBoolean("is_active"),
                         toInstant(rs.getTimestamp("created_at"))
@@ -790,6 +806,24 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
         }
         recordAudit(adminUserId, "ADMIN_CANCEL_BOOKING", "BOOKING", bookingId, reason.trim(),
                 Map.of("fromStatus", currentStatus, "toStatus", "CANCELLED_BY_ADMIN"));
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                new com.logistics.platform.events.OperationalEventRequest(
+                        "booking:cancelled:admin:" + bookingId,
+                        "BOOKING_CANCELLED_BY_ADMIN",
+                        com.logistics.platform.events.AdminEventCategory.BOOKINGS,
+                        "WARNING",
+                        adminUserId,
+                        "SUPER_ADMIN",
+                        bookingId,
+                        "BOOKING",
+                        bookingId,
+                        "Booking Cancelled by Admin — " + bookingNumber,
+                        "Reason: " + reason.trim(),
+                        "/super-admin/bookings",
+                        Map.of("bookingNumber", bookingNumber, "fromStatus", currentStatus)
+                )
+        );
     }
 
     @Override
@@ -1166,16 +1200,22 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
     @Transactional(readOnly = true)
     public SupportTicketDetailDto getSupportTicketDetail(UUID ticketId) {
         List<SupportTicketDetailDto> rows = jdbc.query(
-                "SELECT t.id, t.ticket_number, t.requester_id, p.full_name AS requester_name, t.booking_id, " +
-                "t.category, t.subject, t.description, t.priority::TEXT, t.status::TEXT, t.assigned_to, " +
+                "SELECT t.id, t.ticket_number, t.requester_id, p.full_name AS requester_name, p.phone AS requester_phone, " +
+                "CASE WHEN EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id=t.requester_id AND ur.role='DRIVER') THEN 'DRIVER' " +
+                "WHEN EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id=t.requester_id AND ur.role='CUSTOMER') THEN 'CUSTOMER' ELSE 'UNKNOWN' END AS requester_role, " +
+                "t.booking_id, b.booking_number, t.category, t.subject, t.description, t.priority::TEXT, " +
+                "CASE WHEN t.status::TEXT='WAITING_USER' THEN 'WAITING_FOR_USER' ELSE t.status::TEXT END AS status, t.assigned_to, " +
                 "ap.full_name AS assigned_name, t.resolution_notes, t.resolved_at, t.created_at " +
                 "FROM public.support_tickets t JOIN public.profiles p ON p.id = t.requester_id " +
+                "LEFT JOIN public.bookings b ON b.id=t.booking_id " +
                 "LEFT JOIN public.profiles ap ON ap.id = t.assigned_to WHERE t.id = ?",
                 (rs, i) -> new SupportTicketDetailDto(
                         new SupportTicketDto(
                                 rs.getObject("id", UUID.class), rs.getString("ticket_number"),
                                 rs.getObject("requester_id", UUID.class), rs.getString("requester_name"),
-                                rs.getObject("booking_id", UUID.class), rs.getString("category"),
+                                "DRIVER".equals(rs.getString("requester_role")) ? "DRIVER" : "CUSTOMER".equals(rs.getString("requester_role")) ? "CUSTOMER" : "UNKNOWN",
+                                maskPhone(rs.getString("requester_phone")),
+                                rs.getObject("booking_id", UUID.class), rs.getString("booking_number"), rs.getString("category"),
                                 rs.getString("subject"), rs.getString("priority"), rs.getString("status"),
                                 toInstant(rs.getTimestamp("created_at"))
                         ),
@@ -1211,8 +1251,11 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
     @Override
     @Transactional
     public void updateSupportTicket(UUID ticketId, UpdateSupportTicketRequest request, UUID adminUserId) {
-        String resolvedExpr = request.status() != null && Set.of("RESOLVED", "CLOSED").contains(request.status())
-                ? "COALESCE(resolved_at, NOW())" : "resolved_at";
+        String requestedStatus = request.status() == null ? null : "WAITING_FOR_USER".equals(request.status()) ? "WAITING_USER" : request.status();
+        String resolvedExpr = requestedStatus != null && Set.of("RESOLVED", "CLOSED").contains(requestedStatus)
+                ? "COALESCE(resolved_at, NOW())"
+                : requestedStatus != null && Set.of("OPEN", "IN_PROGRESS", "WAITING_USER").contains(requestedStatus)
+                        ? "NULL" : "resolved_at";
         int updated = jdbc.update(
                 "UPDATE public.support_tickets SET " +
                 "status = COALESCE(?::public.ticket_status, status), " +
@@ -1220,7 +1263,7 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
                 "assigned_to = COALESCE(?, assigned_to), " +
                 "resolution_notes = COALESCE(?, resolution_notes), " +
                 "resolved_at = " + resolvedExpr + " WHERE id = ?",
-                request.status(), request.priority(), request.assignedTo(), request.resolutionNotes(), ticketId
+                requestedStatus, request.priority(), request.assignedTo(), request.resolutionNotes(), ticketId
         );
         if (updated == 0) {
             throw new ResourceNotFoundException("Support ticket not found: " + ticketId);
@@ -1228,6 +1271,23 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
         recordAudit(adminUserId, "UPDATE_SUPPORT_TICKET", "SUPPORT_TICKET", ticketId,
                 hasText(request.resolutionNotes()) ? request.resolutionNotes() : "Updated support ticket",
                 Map.of("status", String.valueOf(request.status()), "priority", String.valueOf(request.priority())));
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "support:updated:" + ticketId + ":" + System.currentTimeMillis(),
+                        "SUPPORT_TICKET_UPDATED",
+                        com.logistics.platform.events.AdminEventCategory.SUPPORT,
+                        adminUserId,
+                        "SUPER_ADMIN",
+                        null,
+                        "SUPPORT_TICKET",
+                        ticketId,
+                        "Support Ticket Updated",
+                        "Ticket " + ticketId + " updated (status: " + String.valueOf(request.status()) + ", priority: " + String.valueOf(request.priority()) + ").",
+                        "/super-admin/support",
+                        Map.of("ticketId", ticketId.toString())
+                )
+        );
     }
 
     @Override
@@ -1241,6 +1301,9 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
                 "INSERT INTO public.support_messages (ticket_id, sender_id, message_body, is_internal) VALUES (?, ?, ?, ?)",
                 ticketId, adminUserId, request.messageBody().trim(), request.internal()
         );
+        recordAudit(adminUserId, request.internal() ? "ADD_SUPPORT_INTERNAL_NOTE" : "REPLY_SUPPORT_TICKET",
+                "SUPPORT_TICKET", ticketId, request.internal() ? "Internal support note added" : "Admin reply added",
+                Map.of("internal", request.internal()));
     }
 
     @Override
@@ -1398,6 +1461,23 @@ public class PostgresAdminOperationsService implements AdminOperationsService {
         }
         recordAudit(adminUserId, "BROADCAST_NOTIFICATION", "NOTIFICATION", null, request.title().trim(),
                 Map.of("targetRole", targetRole, "category", category, "recipientCount", count));
+        com.logistics.platform.events.OperationalEventService.emit(
+                jdbc,
+                com.logistics.platform.events.OperationalEventRequest.info(
+                        "system:broadcast:" + UUID.randomUUID(),
+                        "NOTIFICATION_BROADCAST",
+                        com.logistics.platform.events.AdminEventCategory.SYSTEM_ALERTS,
+                        adminUserId,
+                        "SUPER_ADMIN",
+                        null,
+                        "NOTIFICATION",
+                        null,
+                        "Broadcast Sent — " + request.title().trim(),
+                        "Sent to " + count + " active " + targetRole + " recipient(s) (" + category + ").",
+                        "/super-admin/notifications",
+                        Map.of("targetRole", targetRole, "recipientCount", count)
+                )
+        );
         return new BroadcastResultDto(count, targetRole, category);
     }
 

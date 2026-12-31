@@ -80,7 +80,7 @@ class AdminAuthenticatedEndpointsTest {
         when(adminQueryService.listDrivers(any(), any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listVehicles(any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listBookings(any(), any(), anyInt(), anyInt())).thenReturn(emptyPage());
-        when(adminQueryService.listKycQueue(any(), anyInt(), anyInt())).thenReturn(emptyPage());
+        when(adminQueryService.listKycQueue(any(), any(), any(), anyBoolean(), anyInt(), anyInt())).thenReturn(emptyPage());
         when(adminQueryService.listServiceZones()).thenReturn(List.of());
         when(adminQueryService.listVehicleCategories()).thenReturn(List.of(
                 new VehicleCategoryDto(UUID.randomUUID(), "MOTORCYCLE", "Motorcycle", "2W", new BigDecimal("25.00"), null, null, null, true),

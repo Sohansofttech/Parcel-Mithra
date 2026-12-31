@@ -64,6 +64,7 @@ export function DriverEarningsPage() {
   const [ledger, setLedger] = useState([]);
   const [tripHistory, setTripHistory] = useState([]);
   const [payouts, setPayouts] = useState([]);
+  const [codOverview, setCodOverview] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -78,17 +79,19 @@ export function DriverEarningsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [summaryRes, ledgerRes, historyRes, payoutsRes] = await Promise.all([
+      const [summaryRes, ledgerRes, historyRes, payoutsRes, codRes] = await Promise.all([
         driverEarningsService.getEarningsSummary({ period }),
         driverEarningsService.listEarningsLedger({ period }),
         driverJobService.getTripHistory(),
         driverEarningsService.listPayouts(),
+        driverEarningsService.getCodOverview(),
       ]);
 
       setSummary(summaryRes.data);
       setLedger(Array.isArray(ledgerRes.data) ? ledgerRes.data : []);
       setTripHistory(Array.isArray(historyRes.data) ? historyRes.data : []);
       setPayouts(Array.isArray(payoutsRes.data) ? payoutsRes.data : []);
+      setCodOverview(codRes.data || null);
     } catch (err) {
       setError(err);
     } finally {
@@ -342,6 +345,7 @@ export function DriverEarningsPage() {
               { key: 'LEDGER', label: `Earnings Ledger (${ledger.length})` },
               { key: 'HISTORY', label: `Trip History (${tripHistory.length})` },
               { key: 'PAYOUTS', label: `Bank Payouts (${payouts.length})` },
+              { key: 'COD', label: 'COD settlements' },
             ].map((tab) => (
               <button
                 key={tab.key}
@@ -485,6 +489,21 @@ export function DriverEarningsPage() {
             )
           ) : activeTab === 'HISTORY' ? (
             <TripHistoryList trips={tripHistory} />
+          ) : activeTab === 'COD' ? (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">COD collected</p><b>{formatInr(codOverview?.summary?.totalCodCollectedInr || 0)}</b></div>
+                <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Commission due</p><b>{formatInr(codOverview?.summary?.commissionInr || 0)}</b></div>
+                <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Outstanding</p><b>{formatInr(codOverview?.summary?.outstandingInr || 0)}</b></div>
+                <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">COD access</p><StatusBadge tone={codOverview?.summary?.codBlocked ? 'danger' : 'success'}>{codOverview?.summary?.codBlocked ? 'BLOCKED' : 'ACTIVE'}</StatusBadge>{codOverview?.summary?.blockReason && <p className="mt-1 text-xs text-rose-700">{codOverview.summary.blockReason}</p>}</div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h3 className="mb-3 font-semibold">COD collection history</h3>
+                {codOverview?.collections?.length ? <ul className="divide-y">{codOverview.collections.map((row) => <li key={row.bookingId} className="flex justify-between gap-3 py-2 text-sm"><span>{row.bookingNumber} · {formatDateTime(row.collectedAt)}</span><b>{formatInr(row.amountInr)}</b></li>)}</ul> : <p className="text-sm text-slate-500">No COD collections recorded.</p>}
+                <h3 className="mb-2 mt-5 font-semibold">Verified settlements</h3>
+                {codOverview?.settlements?.length ? <ul className="divide-y">{codOverview.settlements.map((row) => <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{row.referenceNumber} · {row.reason} · {formatDateTime(row.settledAt)}</span><b>{formatInr(row.amountInr)}</b></li>)}</ul> : <p className="text-sm text-slate-500">No settlements recorded.</p>}
+              </div>
+            </div>
           ) : payouts.length === 0 ? (
             <EmptyState
               icon={Landmark}

@@ -103,6 +103,18 @@ export function registerUnauthorizedHandler(fn) {
   unauthorizedHandler = typeof fn === 'function' ? fn : null;
 }
 
+/** Single-flight token refresh helper shared by axios retries and SSE reconnects. */
+export async function refreshAccessToken() {
+  if (!tokenRefresher) return null;
+  if (!inFlightRefresh) {
+    inFlightRefresh = Promise.resolve(tokenRefresher()).finally(() => {
+      inFlightRefresh = null;
+    });
+  }
+  const refreshedSession = await inFlightRefresh;
+  return refreshedSession?.access_token || (await accessTokenGetter());
+}
+
 function getHeaderValue(headers, name) {
   if (!headers) return undefined;
   if (typeof headers.get === 'function') {

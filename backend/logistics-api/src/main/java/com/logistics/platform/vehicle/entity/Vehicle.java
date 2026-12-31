@@ -56,6 +56,15 @@ public class Vehicle {
     @Column(name = "compliance_status", nullable = false)
     private KycStatus complianceStatus = KycStatus.PENDING;
 
+    @Column(name = "compliance_reviewed_at")
+    private Instant complianceReviewedAt;
+
+    @Column(name = "compliance_reviewed_by")
+    private UUID complianceReviewedBy;
+
+    @Column(name = "compliance_rejection_reason", length = 1000)
+    private String complianceRejectionReason;
+
     @Column(name = "is_available", nullable = false)
     private boolean isAvailable = false;
 
@@ -104,6 +113,12 @@ public class Vehicle {
     public void setPayloadCapacityKg(BigDecimal payloadCapacityKg) { this.payloadCapacityKg = payloadCapacityKg; }
     public KycStatus getComplianceStatus() { return complianceStatus; }
     public void setComplianceStatus(KycStatus complianceStatus) { this.complianceStatus = complianceStatus; }
+    public Instant getComplianceReviewedAt() { return complianceReviewedAt; }
+    public void setComplianceReviewedAt(Instant complianceReviewedAt) { this.complianceReviewedAt = complianceReviewedAt; }
+    public UUID getComplianceReviewedBy() { return complianceReviewedBy; }
+    public void setComplianceReviewedBy(UUID complianceReviewedBy) { this.complianceReviewedBy = complianceReviewedBy; }
+    public String getComplianceRejectionReason() { return complianceRejectionReason; }
+    public void setComplianceRejectionReason(String complianceRejectionReason) { this.complianceRejectionReason = complianceRejectionReason; }
     public boolean isAvailable() { return isAvailable; }
     public void setAvailable(boolean available) { isAvailable = available; }
     public boolean isActive() { return isActive; }

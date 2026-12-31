@@ -23,6 +23,7 @@ import { DriverHomePage } from '@/modules/driver/DriverHomePage';
 import { DriverApplyPage } from '@/modules/driver/DriverApplyPage';
 import { DriverProfilePage } from '@/modules/driver/DriverProfilePage';
 import { DriverOnboardingPage } from '@/modules/driver/DriverOnboardingPage';
+import { DriverApplicationPage } from '@/modules/driver/DriverApplicationPage';
 import { DriverVehiclePage } from '@/modules/driver/DriverVehiclePage';
 import { DriverRequestsPage } from '@/modules/driver/DriverRequestsPage';
 import { DriverJobDetailPage } from '@/modules/driver/DriverJobDetailPage';
@@ -90,6 +91,16 @@ export function AppRouter() {
           <Route path="support" element={<CustomerSupportPage />} />
           <Route path="settings" element={<ProfileSettingsPage portalRole={ROLES.CUSTOMER} />} />
         </Route>
+
+        {/* New Driver applicants keep a CUSTOMER session until Operations approval. */}
+        <Route
+          path={ROUTES.DRIVER_REGISTER}
+          element={
+            <ProtectedRoute allowedRoles={[ROLES.CUSTOMER]}>
+              <DriverApplicationPage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Driver Self-Onboarding Entry */}
         <Route path={ROUTES.DRIVER_APPLY} element={<DriverApplyPage />} />

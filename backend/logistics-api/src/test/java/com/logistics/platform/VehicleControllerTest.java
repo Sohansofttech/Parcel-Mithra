@@ -155,6 +155,7 @@ class VehicleControllerTest {
                         "ACKO-BLR-994120",
                         expiry,
                         "PENDING",
+                        null,
                         true
                 ));
 

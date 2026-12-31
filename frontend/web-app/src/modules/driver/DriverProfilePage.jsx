@@ -437,9 +437,11 @@ export function DriverProfilePage() {
               Your payout bank account is pending operations verification. Weekly bank settlements begin once approved.
             </p>
           )}
-          {profile?.bankDetails?.verificationStatus === KYC_STATUS.REJECTED && (
+          {(profile?.bankDetails?.verificationStatus === KYC_STATUS.REJECTED || profile?.bankDetails?.rejectionReason) && (
             <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-              Bank verification was rejected. Please verify your account number and IFSC code and save again.
+              {profile?.bankDetails?.rejectionReason
+                ? `Bank account review feedback: ${profile.bankDetails.rejectionReason}. Update the details and resubmit for review.`
+                : 'Bank verification was rejected. Please verify your account number and IFSC code and save again.'}
             </p>
           )}
 

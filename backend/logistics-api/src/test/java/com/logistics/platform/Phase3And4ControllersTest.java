@@ -3,9 +3,9 @@ package com.logistics.platform;
 import com.logistics.platform.booking.service.BookingService;
 import com.logistics.platform.booking.service.BookingService.PickupOtpIssuedResponse;
 import com.logistics.platform.common.constants.ApiConstants;
-import com.logistics.platform.customer.service.CustomerSupportService;
-import com.logistics.platform.customer.service.CustomerSupportService.CreateCustomerTicketRequest;
-import com.logistics.platform.customer.service.CustomerSupportService.CustomerSupportTicketDto;
+import com.logistics.platform.support.dto.PortalSupportDtos.CreateTicketRequest;
+import com.logistics.platform.support.dto.PortalSupportDtos.Ticket;
+import com.logistics.platform.support.service.PortalSupportService;
 import com.logistics.platform.payment.service.PaymentService;
 import com.logistics.platform.payment.service.PaymentService.PaymentView;
 import com.logistics.platform.review.service.ReviewService;
@@ -57,7 +57,7 @@ class Phase3And4ControllersTest {
     private ReviewService reviewService;
 
     @MockitoBean
-    private CustomerSupportService customerSupportService;
+    private PortalSupportService portalSupportService;
 
     private static RequestPostProcessor roleJwt(UUID userId, String role) {
         return jwt()
@@ -161,25 +161,26 @@ class Phase3And4ControllersTest {
         mockMvc.perform(post(ApiConstants.API_V1_PREFIX + "/customers/support/tickets")
                         .with(roleJwt(DRIVER_ID, "DRIVER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"category\":\"BOOKING\",\"description\":\"Driver issue details here\"}"))
+                        .content("{\"category\":\"BOOKING\",\"subject\":\"Driver issue\",\"description\":\"Driver issue details here\"}"))
                 .andExpect(status().isForbidden());
 
-        CustomerSupportTicketDto dto = new CustomerSupportTicketDto(
-                UUID.randomUUID(), "PM-SUP-20261231-0001", "BOOKING", BOOKING_ID,
-                "PM-BOOK-1", "Booking Support Request", "Need receipt PDF copy",
-                "MEDIUM", "OPEN", null, null, Instant.now()
+        Ticket dto = new Ticket(
+                UUID.randomUUID(), "PM-SUP-20261231-0001", "CUSTOMER", "Test Customer",
+                "PM-BOOK-1", "BOOKING", "Booking Support Request", "Need receipt PDF copy",
+                "MEDIUM", "OPEN", Instant.now(), List.of()
         );
-        when(customerSupportService.createTicket(
+        when(portalSupportService.create(
                 eq(CUSTOMER_ID),
-                eq(new CreateCustomerTicketRequest("BOOKING", "PM-BOOK-1", null, "Need receipt PDF copy"))
+                eq("CUSTOMER"),
+                eq(new CreateTicketRequest("BOOKING", "PM-BOOK-1", "Booking Support Request", "Need receipt PDF copy"))
         )).thenReturn(dto);
-        when(customerSupportService.listTickets(CUSTOMER_ID)).thenReturn(List.of(dto));
+        when(portalSupportService.list(CUSTOMER_ID, "CUSTOMER")).thenReturn(List.of(dto));
 
         mockMvc.perform(post(ApiConstants.API_V1_PREFIX + "/customers/support/tickets")
                         .with(roleJwt(CUSTOMER_ID, "CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"category\":\"BOOKING\",\"bookingNumber\":\"PM-BOOK-1\",\"description\":\"Need receipt PDF copy\"}"))
-                .andExpect(status().isOk())
+                        .content("{\"category\":\"BOOKING\",\"bookingNumber\":\"PM-BOOK-1\",\"subject\":\"Booking Support Request\",\"description\":\"Need receipt PDF copy\"}"))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.ticketNumber").value("PM-SUP-20261231-0001"))
                 .andExpect(jsonPath("$.data.status").value("OPEN"));
 
