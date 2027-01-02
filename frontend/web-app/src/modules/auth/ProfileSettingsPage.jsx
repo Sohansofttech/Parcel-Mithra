@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCircle2, KeyRound, LogOut, ShieldCheck, UserCog } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, KeyRound, LogOut, ShieldCheck, Smartphone, UserCog } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { ROUTES } from '@/constants/appConstants';
+import {
+  getNotificationPermission,
+  isWebPushSupported,
+  webPushService,
+} from '@/services/customer/webPushService';
 
 export function ProfileSettingsPage({ portalRole = 'CUSTOMER' }) {
-  const { user, role, isAuthenticated, isAuthConfigured, signOut } = useAuth();
+  const { session, user, role, isAuthenticated, isAuthConfigured, signOut } = useAuth();
   const navigate = useNavigate();
 
   const [emailAlerts, setEmailAlerts] = useState(true);
@@ -15,8 +20,61 @@ export function ProfileSettingsPage({ portalRole = 'CUSTOMER' }) {
   const [dispatchAlerts, setDispatchAlerts] = useState(true);
   const [savedNotice, setSavedNotice] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [pushSupported] = useState(() => isWebPushSupported());
+  const [pushPermission, setPushPermission] = useState(() => getNotificationPermission());
+  const [pushStatus, setPushStatus] = useState({ configured: false, subscribed: false, pushEnabled: true });
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNotice, setPushNotice] = useState('');
+  const [pushError, setPushError] = useState('');
 
   const activeRole = role || portalRole;
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    webPushService
+      .getStatus()
+      .then((res) => {
+        if (res) setPushStatus(res);
+      })
+      .catch(() => {
+        // Non-blocking status check
+      });
+  }, [isAuthenticated]);
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushError('');
+    setPushNotice('');
+    try {
+      const res = await webPushService.enablePushNotifications();
+      setPushPermission(res.permission || getNotificationPermission());
+      if (res.subscribed) {
+        setPushStatus(res.status || { configured: true, subscribed: true, pushEnabled: true });
+        setPushNotice('Native push notifications enabled for this device.');
+      } else {
+        setPushError(res.reason || 'Unable to enable push notifications.');
+      }
+    } catch (err) {
+      setPushError(err?.response?.data?.message || err.message || 'Failed to register push subscription.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushError('');
+    setPushNotice('');
+    try {
+      const next = await webPushService.disablePushNotifications();
+      setPushStatus(next || { configured: pushStatus.configured, subscribed: false, pushEnabled: false });
+      setPushNotice('Push notifications disabled on this device.');
+    } catch (err) {
+      setPushError(err?.response?.data?.message || err.message || 'Failed to unsubscribe from push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleSavePreferences = (event) => {
     event.preventDefault();
@@ -55,7 +113,7 @@ export function ProfileSettingsPage({ portalRole = 'CUSTOMER' }) {
                 {user?.fullName || 'Foundation Preview Session'}
               </h3>
               <p className="text-sm text-slate-500">
-                {user?.email || 'No active Supabase Auth session'}
+                {user?.email || user?.phone || (isAuthenticated ? 'Active Mobile OTP Session' : 'Signed out')}
               </p>
             </div>
           </div>
@@ -75,7 +133,11 @@ export function ProfileSettingsPage({ portalRole = 'CUSTOMER' }) {
               JWT / Auth Provider
             </div>
             <p className="mt-1 text-sm font-medium text-slate-800">
-              {isAuthConfigured ? 'Supabase Auth (Configured)' : 'Supabase Auth (Pending VITE_SUPABASE_*)'}
+              {session?.provider === 'mobile_otp'
+                ? 'Mobile OTP JWT (Spring Boot)'
+                : isAuthConfigured
+                  ? 'Supabase Auth (Configured)'
+                  : 'Supabase Auth (Pending VITE_SUPABASE_*)'}
             </p>
           </div>
 
@@ -89,6 +151,80 @@ export function ProfileSettingsPage({ portalRole = 'CUSTOMER' }) {
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Web Push & PWA Device Notifications */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Smartphone className="h-5 w-5 text-brand-600" />
+            <div>
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Mobile &amp; Browser Push Notifications
+              </h3>
+              <p className="text-xs text-slate-500">
+                Receive instant Parcel Mithra delivery alerts on Android, iOS (installed PWA), and desktop.
+              </p>
+            </div>
+          </div>
+          <StatusBadge
+            tone={
+              pushStatus.subscribed && pushPermission === 'granted'
+                ? 'success'
+                : pushPermission === 'denied' || !pushSupported
+                  ? 'warning'
+                  : 'info'
+            }
+          >
+            {!pushSupported
+              ? 'Unsupported'
+              : pushPermission === 'denied'
+                ? 'Permission Denied'
+                : pushStatus.subscribed
+                  ? 'Subscribed'
+                  : 'Not Enabled'}
+          </StatusBadge>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          {!pushStatus.subscribed ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleEnablePush}
+              disabled={pushBusy || !isAuthenticated}
+            >
+              <Bell className="h-4 w-4" />
+              {pushBusy ? 'Enabling…' : 'Enable Notifications'}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDisablePush}
+              disabled={pushBusy}
+            >
+              <BellOff className="h-4 w-4" />
+              {pushBusy ? 'Updating…' : 'Disable Push Notifications'}
+            </Button>
+          )}
+          <span className="text-xs text-slate-500">
+            On iOS Safari 16.4+, tap Share → Add to Home Screen first to receive Web Push alerts.
+          </span>
+        </div>
+
+        {pushNotice && (
+          <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            {pushNotice}
+          </div>
+        )}
+        {pushError && (
+          <div role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-800">
+            {pushError}
+          </div>
+        )}
       </section>
 
       {/* Notification Preferences */}

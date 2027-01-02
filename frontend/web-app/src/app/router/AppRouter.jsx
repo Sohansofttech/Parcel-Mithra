@@ -13,7 +13,6 @@ import { ProfileSettingsPage } from '@/modules/auth/ProfileSettingsPage';
 import { CustomerHomePage } from '@/modules/customer/CustomerHomePage';
 import { CustomerBookPage } from '@/modules/customer/CustomerBookPage';
 import { CustomerBookingsPage } from '@/modules/customer/CustomerBookingsPage';
-import { CustomerNotificationsPage } from '@/modules/customer/CustomerNotificationsPage';
 import { CustomerPaymentsPage } from '@/modules/customer/CustomerPaymentsPage';
 import { CustomerTrackingPage } from '@/modules/customer/CustomerTrackingPage';
 import { CustomerSupportPage } from '@/modules/customer/CustomerSupportPage';
@@ -85,7 +84,7 @@ export function AppRouter() {
           <Route path="bookings" element={<CustomerBookingsPage />} />
           <Route path="tracking" element={<CustomerTrackingPage />} />
           <Route path="payments" element={<CustomerPaymentsPage />} />
-          <Route path="notifications" element={<CustomerNotificationsPage />} />
+          <Route path="notifications" element={<Navigate to={ROUTES.CUSTOMER_SETTINGS} replace />} />
           <Route path="addresses" element={<SavedAddressesPage />} />
           <Route path="profile" element={<CustomerProfilePage />} />
           <Route path="support" element={<CustomerSupportPage />} />

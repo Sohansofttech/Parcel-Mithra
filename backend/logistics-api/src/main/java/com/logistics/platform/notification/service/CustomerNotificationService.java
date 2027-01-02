@@ -23,6 +23,17 @@ import java.util.UUID;
 @Service
 public class CustomerNotificationService {
 
+    @FunctionalInterface
+    public interface PushDispatcher {
+        void dispatch(UUID recipientId, UUID bookingId, String category, String title, String body);
+    }
+
+    private static volatile PushDispatcher pushDispatcher;
+
+    public static void registerPushDispatcher(PushDispatcher dispatcher) {
+        pushDispatcher = dispatcher;
+    }
+
     private final JdbcTemplate jdbc;
 
     @Autowired
@@ -155,6 +166,14 @@ public class CustomerNotificationService {
                         "VALUES (?, ?, 'IN_APP', ?, ?, ?)",
                 recipientId, bookingId, category, title, body
         );
+        PushDispatcher dispatcher = pushDispatcher;
+        if (dispatcher != null) {
+            try {
+                dispatcher.dispatch(recipientId, bookingId, category, title, body);
+            } catch (Exception ignored) {
+                // Web Push delivery must never fail the primary booking/payment transaction.
+            }
+        }
     }
 
     public static void notifySuperAdmins(

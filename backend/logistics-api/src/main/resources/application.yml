@@ -112,6 +112,10 @@ app:
     sms:
       api-key: ${SMS_PROVIDER_API_KEY:}
       sender-id: ${SMS_PROVIDER_SENDER_ID:}
+    web-push:
+      vapid-public-key: ${VAPID_PUBLIC_KEY:}
+      vapid-private-key: ${VAPID_PRIVATE_KEY:}
+      vapid-subject: ${VAPID_SUBJECT:mailto:support@parcelmithra.in}
 
 logging:
   level:

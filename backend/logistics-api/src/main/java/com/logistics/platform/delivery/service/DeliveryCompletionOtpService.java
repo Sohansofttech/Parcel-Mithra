@@ -4,6 +4,7 @@ import com.logistics.platform.auth.util.CryptoUtils;
 import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.config.AppIntegrationProperties;
+import com.logistics.platform.notification.service.CustomerNotificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -128,11 +129,11 @@ public class DeliveryCompletionOtpService {
         );
 
         // Deliver via approved IN_APP notification channel (do not store plaintext OTP in DB notification body)
-        jdbc.update(
-                "INSERT INTO public.notifications (recipient_id, booking_id, channel, category, title, body) " +
-                        "VALUES (?, ?, 'IN_APP', 'DELIVERY_OTP', ?, ?)",
+        CustomerNotificationService.insertInApp(
+                jdbc,
                 customerUserId,
                 bookingId,
+                "DELIVERY_OTP",
                 "Delivery Completion OTP Ready — " + bookingNumber,
                 "A new 6-digit drop-off OTP was generated for booking " + bookingNumber
                         + ". Share it only with your assigned delivery partner at handover (expires in "

@@ -215,6 +215,7 @@ public class AppIntegrationProperties {
         private final Recaptcha recaptcha = new Recaptcha();
         private final GoogleMaps googleMaps = new GoogleMaps();
         private final Razorpay razorpay = new Razorpay();
+        private final WebPush webPush = new WebPush();
 
         public Fast2Sms getFast2sms() {
             return fast2sms;
@@ -230,6 +231,10 @@ public class AppIntegrationProperties {
 
         public Razorpay getRazorpay() {
             return razorpay;
+        }
+
+        public WebPush getWebPush() {
+            return webPush;
         }
     }
 
@@ -583,6 +588,41 @@ public class AppIntegrationProperties {
                 return !keyId.startsWith("rzp_live_");
             }
             return liveApproved;
+        }
+    }
+
+    public static class WebPush {
+        private String vapidPublicKey = "";
+        private String vapidPrivateKey = "";
+        private String vapidSubject = "mailto:support@parcelmithra.in";
+
+        public String getVapidPublicKey() {
+            return vapidPublicKey;
+        }
+
+        public void setVapidPublicKey(String vapidPublicKey) {
+            this.vapidPublicKey = normalizeConfigValue(vapidPublicKey);
+        }
+
+        public String getVapidPrivateKey() {
+            return vapidPrivateKey;
+        }
+
+        public void setVapidPrivateKey(String vapidPrivateKey) {
+            this.vapidPrivateKey = normalizeConfigValue(vapidPrivateKey);
+        }
+
+        public String getVapidSubject() {
+            return vapidSubject;
+        }
+
+        public void setVapidSubject(String vapidSubject) {
+            String normalized = normalizeConfigValue(vapidSubject);
+            this.vapidSubject = normalized.isBlank() ? "mailto:support@parcelmithra.in" : normalized;
+        }
+
+        public boolean isConfigured() {
+            return !vapidPublicKey.isBlank() && !vapidPrivateKey.isBlank();
         }
     }
 }
