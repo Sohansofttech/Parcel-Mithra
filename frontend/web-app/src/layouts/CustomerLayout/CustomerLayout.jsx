@@ -1,6 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Bell,
   Bike,
   BookMarked,
   CreditCard,
@@ -25,7 +24,6 @@ const NAV_ITEMS = [
   { to: ROUTES.CUSTOMER_BOOKINGS, label: 'My Bookings', icon: Bike },
   { to: ROUTES.CUSTOMER_TRACKING, label: 'Live Tracking', icon: MapPin },
   { to: ROUTES.CUSTOMER_PAYMENTS, label: 'Payments', icon: CreditCard },
-  { to: ROUTES.CUSTOMER_NOTIFICATIONS, label: 'Notifications', icon: Bell },
   { to: ROUTES.CUSTOMER_ADDRESSES, label: 'Saved Addresses', icon: BookMarked },
   { to: ROUTES.CUSTOMER_PROFILE, label: 'Profile', icon: User },
   { to: ROUTES.CUSTOMER_SUPPORT, label: 'Help & Support', icon: LifeBuoy },

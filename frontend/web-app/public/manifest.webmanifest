@@ -1,0 +1,24 @@
+{
+  "name": "Parcel Mithra — Smart Logistics & Delivery",
+  "short_name": "Parcel Mithra",
+  "description": "Fast Bengaluru two-wheeler parcel delivery with real-time tracking and live push updates.",
+  "start_url": "/customer",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1F4B",
+  "theme_color": "#0B1F4B",
+  "icons": [
+    {
+      "src": "/parcel-mithra-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon-48.png",
+      "sizes": "48x48",
+      "type": "image/png"
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import com.logistics.platform.common.exception.ApiException;
 import com.logistics.platform.common.exception.ForbiddenException;
 import com.logistics.platform.common.exception.ResourceNotFoundException;
 import com.logistics.platform.dispatch.service.DispatchService;
+import com.logistics.platform.notification.service.CustomerNotificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -620,14 +621,7 @@ public class PaymentService {
     }
 
     private void createNotification(UUID recipientId, UUID bookingId, String category, String title, String body) {
-        if (recipientId == null || jdbc == null) {
-            return;
-        }
-        jdbc.update(
-                "INSERT INTO public.notifications (recipient_id, booking_id, channel, category, title, body) " +
-                "VALUES (?, ?, 'IN_APP', ?, ?, ?)",
-                recipientId, bookingId, category, title, body
-        );
+        CustomerNotificationService.insertInApp(jdbc, recipientId, bookingId, category, title, body);
     }
 
     private PaymentView loadPaymentView(UUID paymentId) {

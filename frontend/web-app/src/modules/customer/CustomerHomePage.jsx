@@ -413,10 +413,10 @@ export function CustomerHomePage() {
               {unreadCount > 0 && <StatusBadge tone="info">{unreadCount} new</StatusBadge>}
             </h3>
             <Link
-              to={ROUTES.CUSTOMER_NOTIFICATIONS}
+              to={ROUTES.CUSTOMER_SETTINGS}
               className="text-xs font-semibold text-brand-600 hover:underline"
             >
-              View all →
+              Push settings →
             </Link>
           </div>
           {notifications.length === 0 ? (

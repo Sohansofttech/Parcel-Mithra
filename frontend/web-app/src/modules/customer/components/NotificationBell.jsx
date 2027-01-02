@@ -121,11 +121,11 @@ export function NotificationBell() {
           </div>
           <div className="border-t border-slate-100 px-4 py-2 text-right">
             <Link
-              to={ROUTES.CUSTOMER_NOTIFICATIONS}
+              to={ROUTES.CUSTOMER_SETTINGS}
               onClick={() => setOpen(false)}
               className="text-xs font-semibold text-brand-600 hover:underline"
             >
-              View all notifications →
+              Push settings →
             </Link>
           </div>
         </div>
